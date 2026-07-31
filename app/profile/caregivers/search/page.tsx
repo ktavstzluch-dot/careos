@@ -20,6 +20,7 @@ type MarketplaceProfile = {
   state: string;
   availability_text: string;
   photo_url: string | null;
+  photo_path: string | null;
   accepting_clients: boolean;
 };
 
@@ -108,7 +109,7 @@ export default function CaregiverMarketplacePage() {
       const [{ data: profileData }, { data: teamData }] = await Promise.all([
         supabase
           .from("caregiver_marketplace_profiles")
-          .select("user_id, display_name, headline, bio, primary_role, services, hourly_rate, currency, years_experience, city, state, availability_text, photo_url, accepting_clients")
+          .select("user_id, display_name, headline, bio, primary_role, services, hourly_rate, currency, years_experience, city, state, availability_text, photo_url, photo_path, accepting_clients")
           .eq("published", true)
           .eq("accepting_clients", true)
           .order("display_name", { ascending: true }),
@@ -119,7 +120,18 @@ export default function CaregiverMarketplacePage() {
       ]);
 
       const loadedProfiles = (profileData || []) as MarketplaceProfile[];
-      setProfiles(loadedProfiles);
+      const profilesWithPhotos = await Promise.all(
+        loadedProfiles.map(async (profile) => {
+          if (!profile.photo_path) return profile;
+
+          const { data: signedPhoto } = await supabase.storage
+            .from("caregiver-photos")
+            .createSignedUrl(profile.photo_path, 60 * 60);
+
+          return { ...profile, photo_url: signedPhoto?.signedUrl || null };
+        }),
+      );
+      setProfiles(profilesWithPhotos);
       setTeam((teamData || []) as Caregiver[]);
 
       if (loadedProfiles.length > 0) {
@@ -213,7 +225,7 @@ export default function CaregiverMarketplacePage() {
         email: null,
         notes: profile.headline || profile.bio.slice(0, 300) || null,
         photo_path: null,
-        marketplace_photo_url: profile.photo_url,
+        marketplace_photo_url: profile.photo_path ? null : profile.photo_url,
         auth_user_id: profile.user_id,
         status: "active",
         created_by: userId,

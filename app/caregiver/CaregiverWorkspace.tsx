@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AccountProfile } from "@/lib/account";
 import { ensureAccountProfile } from "@/lib/account";
@@ -99,6 +99,10 @@ const emptyMarketplaceForm: MarketplaceForm = {
   published: false,
 };
 
+const CAREGIVER_MARKETPLACE_PHOTO_BUCKET = "caregiver-photos";
+const CAREGIVER_PHOTO_MAX_SIZE = 5 * 1024 * 1024;
+const CAREGIVER_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
 const navigation: Array<{ id: CaregiverSection; label: string; href: string }> = [
   { id: "today", label: "Today", href: "/caregiver" },
   { id: "schedule", label: "Schedule", href: "/caregiver/schedule" },
@@ -156,6 +160,11 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
   const [profilePhone, setProfilePhone] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [marketplaceForm, setMarketplaceForm] = useState<MarketplaceForm>(emptyMarketplaceForm);
+  const [photoPath, setPhotoPath] = useState("");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState("");
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [photoInputKey, setPhotoInputKey] = useState(0);
 
   async function loadWorkspace() {
     setLoading(true);
@@ -179,7 +188,7 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
 
     const { data: marketplaceData } = await supabase
       .from("caregiver_marketplace_profiles")
-      .select("headline, bio, primary_role, services, hourly_rate, years_experience, city, state, availability_text, photo_url, accepting_clients, published")
+      .select("headline, bio, primary_role, services, hourly_rate, years_experience, city, state, availability_text, photo_url, photo_path, accepting_clients, published")
       .eq("user_id", authData.user.id)
       .maybeSingle();
 
@@ -201,6 +210,7 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
           }
         : emptyMarketplaceForm,
     );
+    setPhotoPath(marketplaceData?.photo_path || "");
 
     const { data: linkData } = await supabase
       .from("caregivers")
@@ -212,11 +222,11 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
     setLinks(loadedLinks);
     const caregiverIds = loadedLinks.map((link) => link.id);
 
-    if (loadedLinks[0]?.photo_path) {
-      const { data: photoData } = await supabase.storage
-        .from("caregiver-photos")
-        .createSignedUrl(loadedLinks[0].photo_path, 60 * 60);
-      setCaregiverPhotoUrl(photoData?.signedUrl || "");
+    if (marketplaceData?.photo_path) {
+      const { data: signedPhoto } = await supabase.storage
+        .from(CAREGIVER_MARKETPLACE_PHOTO_BUCKET)
+        .createSignedUrl(marketplaceData.photo_path, 60 * 60);
+      setCaregiverPhotoUrl(signedPhoto?.signedUrl || "");
     } else {
       setCaregiverPhotoUrl(marketplaceData?.photo_url || accountProfile.avatar_url || "");
     }
@@ -287,6 +297,10 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => () => {
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+  }, [photoPreview]);
+
   const dependentById = useMemo(
     () => Object.fromEntries(dependents.map((dependent) => [dependent.id, dependent])),
     [dependents],
@@ -353,51 +367,130 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
     }
 
     setSaving(true);
+    setMessage("");
     const now = new Date().toISOString();
-    const [{ error: accountError }, { error: marketplaceError }] = await Promise.all([
-      supabase
-        .from("account_profiles")
-        .update({
+    let nextPhotoUrl = removePhoto ? "" : marketplaceForm.photoUrl.trim();
+    let nextPhotoPath = removePhoto ? "" : photoPath;
+    let uploadedPhotoPath = "";
+
+    try {
+      if (photoFile) {
+        const extension = photoFile.type === "image/png" ? "png" : photoFile.type === "image/webp" ? "webp" : "jpg";
+        uploadedPhotoPath = `${userId}/profile-${Date.now()}.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from(CAREGIVER_MARKETPLACE_PHOTO_BUCKET)
+          .upload(uploadedPhotoPath, photoFile, { cacheControl: "3600", upsert: false });
+
+        if (uploadError) throw uploadError;
+
+        nextPhotoUrl = "";
+        nextPhotoPath = uploadedPhotoPath;
+      }
+
+      const [{ error: accountError }, { error: marketplaceError }] = await Promise.all([
+        supabase
+          .from("account_profiles")
+          .update({
+            display_name: profileName.trim(),
+            phone: profilePhone.trim() || null,
+            avatar_url: nextPhotoPath ? null : nextPhotoUrl || null,
+            onboarding_completed: true,
+            updated_at: now,
+          })
+          .eq("user_id", userId),
+        supabase
+          .from("caregiver_marketplace_profiles")
+          .upsert({
+            user_id: userId,
+            display_name: profileName.trim(),
+            headline: marketplaceForm.headline.trim(),
+            bio: marketplaceForm.bio.trim(),
+            primary_role: marketplaceForm.primaryRole.trim(),
+            services: marketplaceForm.services,
+            hourly_rate: marketplaceForm.hourlyRate ? Number(marketplaceForm.hourlyRate) : null,
+            currency: "USD",
+            years_experience: Number(marketplaceForm.yearsExperience) || 0,
+            city: marketplaceForm.city.trim(),
+            state: marketplaceForm.state.trim(),
+            availability_text: marketplaceForm.availability.trim(),
+            photo_url: nextPhotoUrl || null,
+            photo_path: nextPhotoPath || null,
+            accepting_clients: marketplaceForm.acceptingClients,
+            published: marketplaceForm.published,
+            updated_at: now,
+          }, { onConflict: "user_id" }),
+      ]);
+
+      const error = accountError || marketplaceError;
+      if (error) throw error;
+
+      if (photoPath && photoPath !== nextPhotoPath && (photoFile || removePhoto)) {
+        await supabase.storage.from(CAREGIVER_MARKETPLACE_PHOTO_BUCKET).remove([photoPath]);
+      }
+
+      let displayPhotoUrl = nextPhotoUrl;
+      if (nextPhotoPath) {
+        const { data: signedPhoto } = await supabase.storage
+          .from(CAREGIVER_MARKETPLACE_PHOTO_BUCKET)
+          .createSignedUrl(nextPhotoPath, 60 * 60);
+        displayPhotoUrl = signedPhoto?.signedUrl || "";
+      }
+
+      setMarketplaceForm((current) => ({ ...current, photoUrl: nextPhotoUrl }));
+      setPhotoPath(nextPhotoPath);
+      setPhotoFile(null);
+      setPhotoPreview("");
+      setRemovePhoto(false);
+      setPhotoInputKey((current) => current + 1);
+      setMessage(marketplaceForm.published ? "Profile saved and published in the marketplace." : "Profile draft saved.");
+
+      if (profile) {
+        setProfile({
+          ...profile,
           display_name: profileName.trim(),
           phone: profilePhone.trim() || null,
-          avatar_url: marketplaceForm.photoUrl.trim() || null,
-          onboarding_completed: true,
-          updated_at: now,
-        })
-        .eq("user_id", userId),
-      supabase
-        .from("caregiver_marketplace_profiles")
-        .upsert({
-          user_id: userId,
-          display_name: profileName.trim(),
-          headline: marketplaceForm.headline.trim(),
-          bio: marketplaceForm.bio.trim(),
-          primary_role: marketplaceForm.primaryRole.trim(),
-          services: marketplaceForm.services,
-          hourly_rate: marketplaceForm.hourlyRate ? Number(marketplaceForm.hourlyRate) : null,
-          currency: "USD",
-          years_experience: Number(marketplaceForm.yearsExperience) || 0,
-          city: marketplaceForm.city.trim(),
-          state: marketplaceForm.state.trim(),
-          availability_text: marketplaceForm.availability.trim(),
-          photo_url: marketplaceForm.photoUrl.trim() || null,
-          accepting_clients: marketplaceForm.acceptingClients,
-          published: marketplaceForm.published,
-          updated_at: now,
-        }, { onConflict: "user_id" }),
-    ]);
-    setSaving(false);
-    const error = accountError || marketplaceError;
-    setMessage(error ? error.message : marketplaceForm.published ? "Profile saved and published in the marketplace." : "Profile draft saved.");
-    if (!error && profile) {
-      setProfile({
-        ...profile,
-        display_name: profileName.trim(),
-        phone: profilePhone.trim() || null,
-        avatar_url: marketplaceForm.photoUrl.trim() || null,
-      });
-      setCaregiverPhotoUrl(marketplaceForm.photoUrl.trim() || caregiverPhotoUrl);
+          avatar_url: nextPhotoPath ? null : nextPhotoUrl || null,
+        });
+      }
+      setCaregiverPhotoUrl(displayPhotoUrl);
+    } catch (error) {
+      if (uploadedPhotoPath) {
+        await supabase.storage.from(CAREGIVER_MARKETPLACE_PHOTO_BUCKET).remove([uploadedPhotoPath]);
+      }
+      setMessage(error instanceof Error ? error.message : "Profile could not be saved.");
+    } finally {
+      setSaving(false);
     }
+  }
+
+  function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!CAREGIVER_PHOTO_TYPES.includes(file.type)) {
+      setMessage("Please choose a JPG, PNG or WebP image.");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > CAREGIVER_PHOTO_MAX_SIZE) {
+      setMessage("The profile photo must be 5 MB or smaller.");
+      event.target.value = "";
+      return;
+    }
+
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+    setRemovePhoto(false);
+    setMessage("");
+  }
+
+  function markPhotoForRemoval() {
+    setPhotoFile(null);
+    setPhotoPreview("");
+    setRemovePhoto(true);
+    setPhotoInputKey((current) => current + 1);
+    setMessage("");
   }
 
   function toggleMarketplaceService(service: string) {
@@ -531,8 +624,8 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
             {activeSection === "profile" && (
               <section className="mt-6 grid gap-5 lg:grid-cols-[0.34fr_0.66fr]">
                 <aside className="h-fit rounded-[30px] border border-blue-100 bg-white p-6 text-center shadow-sm">
-                  {marketplaceForm.photoUrl || caregiverPhotoUrl ? (
-                    <img src={marketplaceForm.photoUrl || caregiverPhotoUrl} alt={profile?.display_name || "Caregiver"} className="mx-auto h-32 w-32 rounded-[38px] object-cover" />
+                  {photoPreview || (!removePhoto && (marketplaceForm.photoUrl || caregiverPhotoUrl)) ? (
+                    <img src={photoPreview || marketplaceForm.photoUrl || caregiverPhotoUrl} alt={profile?.display_name || "Caregiver"} className="mx-auto h-32 w-32 rounded-[38px] object-cover" />
                   ) : (
                     <div className="mx-auto flex h-32 w-32 items-center justify-center rounded-[38px] bg-[#2563EB] text-4xl font-black text-white">{initials}</div>
                   )}
@@ -557,11 +650,31 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
                     </label>
                   </div>
 
+                  <div className="mt-7 flex flex-wrap items-center gap-5 rounded-[26px] border border-blue-100 bg-[#F8FAFC] p-5">
+                    {photoPreview || (!removePhoto && (marketplaceForm.photoUrl || caregiverPhotoUrl)) ? (
+                      <img src={photoPreview || marketplaceForm.photoUrl || caregiverPhotoUrl} alt="Profile preview" className="h-24 w-24 rounded-[28px] object-cover" />
+                    ) : (
+                      <div className="flex h-24 w-24 items-center justify-center rounded-[28px] bg-[#2563EB] text-3xl font-black text-white">{initials}</div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-black">Profile photo</p>
+                      <p className="mt-1 text-xs leading-5 text-[#64748B]">JPG, PNG or WebP. Maximum size 5 MB.</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <label className="cursor-pointer rounded-full bg-[#2563EB] px-4 py-2 text-xs font-bold text-white">
+                          {photoPreview || marketplaceForm.photoUrl || caregiverPhotoUrl ? "Change photo" : "Add photo"}
+                          <input key={photoInputKey} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} className="sr-only" />
+                        </label>
+                        {(photoPreview || (!removePhoto && (marketplaceForm.photoUrl || caregiverPhotoUrl))) && (
+                          <button type="button" onClick={markPhotoForRemoval} className="rounded-full bg-white px-4 py-2 text-xs font-bold text-[#EF4444] ring-1 ring-red-100">Remove photo</button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="mt-7 grid gap-5 md:grid-cols-2">
                     <label className="text-sm font-bold">Full name<input value={profileName} onChange={(event) => setProfileName(event.target.value)} className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
                     <label className="text-sm font-bold">Phone <span className="font-medium text-[#64748B]">(private)</span><input value={profilePhone} onChange={(event) => setProfilePhone(event.target.value)} className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
-                    <label className="text-sm font-bold">Primary role<input value={marketplaceForm.primaryRole} onChange={(event) => setMarketplaceForm((current) => ({ ...current, primaryRole: event.target.value }))} placeholder="Nanny, Pet Sitter, Elder Caregiver..." className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
-                    <label className="text-sm font-bold">Profile photo URL<input type="url" value={marketplaceForm.photoUrl} onChange={(event) => setMarketplaceForm((current) => ({ ...current, photoUrl: event.target.value }))} placeholder="https://..." className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold md:col-span-2">Primary role<input value={marketplaceForm.primaryRole} onChange={(event) => setMarketplaceForm((current) => ({ ...current, primaryRole: event.target.value }))} placeholder="Nanny, Pet Sitter, Elder Caregiver..." className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
                     <label className="text-sm font-bold md:col-span-2">Headline<input value={marketplaceForm.headline} onChange={(event) => setMarketplaceForm((current) => ({ ...current, headline: event.target.value }))} placeholder="Calm, experienced caregiver for children and pets" maxLength={160} className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
                     <label className="text-sm font-bold md:col-span-2">About you<textarea value={marketplaceForm.bio} onChange={(event) => setMarketplaceForm((current) => ({ ...current, bio: event.target.value }))} placeholder="Tell families about your experience, approach and what makes your care special." maxLength={2000} className="mt-2 min-h-36 w-full resize-y rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 leading-6 outline-none focus:border-[#2563EB]" /></label>
                   </div>
