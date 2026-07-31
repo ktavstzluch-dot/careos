@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   caregiverRoleOptions,
@@ -30,6 +30,10 @@ const emptyForm: CaregiverForm = {
   email: "",
   notes: "",
 };
+
+const CAREGIVER_PHOTO_BUCKET = "caregiver-photos";
+const CAREGIVER_PHOTO_MAX_SIZE = 5 * 1024 * 1024;
+const CAREGIVER_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 const navItems = [
   { label: "Home", icon: "\u2302", href: "/dashboard" },
@@ -89,6 +93,11 @@ export default function CaregiversPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<CaregiverForm>(emptyForm);
+  const [caregiverPhotoUrls, setCaregiverPhotoUrls] = useState<Record<string, string>>({});
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState("");
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [photoInputKey, setPhotoInputKey] = useState(0);
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState<"success" | "error" | null>(null);
 
@@ -131,7 +140,30 @@ export default function CaregiversPage() {
       setMessageType("error");
     }
 
-    setCaregivers((data || []) as Caregiver[]);
+    const loadedCaregivers = (data || []) as Caregiver[];
+    setCaregivers(loadedCaregivers);
+
+    const photoEntries = await Promise.all(
+      loadedCaregivers.map(async (caregiver) => {
+        if (!caregiver.photo_path) return null;
+
+        const { data: signedPhoto } = await supabase.storage
+          .from(CAREGIVER_PHOTO_BUCKET)
+          .createSignedUrl(caregiver.photo_path, 60 * 60);
+
+        return signedPhoto?.signedUrl
+          ? ([caregiver.id, signedPhoto.signedUrl] as const)
+          : null;
+      }),
+    );
+
+    setCaregiverPhotoUrls(
+      Object.fromEntries(
+        photoEntries.filter(
+          (entry): entry is readonly [string, string] => Boolean(entry),
+        ),
+      ),
+    );
     setLoading(false);
   }
 
@@ -139,6 +171,15 @@ export default function CaregiversPage() {
     loadCaregivers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!photoFile) return;
+
+    const nextPreview = URL.createObjectURL(photoFile);
+    setPhotoPreview(nextPreview);
+
+    return () => URL.revokeObjectURL(nextPreview);
+  }, [photoFile]);
 
   const initials = displayName.slice(0, 1).toUpperCase();
   const activeCaregivers = useMemo(
@@ -149,6 +190,13 @@ export default function CaregiversPage() {
     () => caregivers.filter((caregiver) => caregiver.status === "inactive"),
     [caregivers],
   );
+  const editingCaregiver = useMemo(
+    () => caregivers.find((caregiver) => caregiver.id === editingId) || null,
+    [caregivers, editingId],
+  );
+  const formPhotoSrc =
+    photoPreview ||
+    (!removePhoto && editingId ? caregiverPhotoUrls[editingId] || "" : "");
 
   function updateForm(field: keyof CaregiverForm, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -157,6 +205,10 @@ export default function CaregiversPage() {
   function startAdding() {
     setEditingId(null);
     setForm(emptyForm);
+    setPhotoFile(null);
+    setPhotoPreview("");
+    setRemovePhoto(false);
+    setPhotoInputKey((current) => current + 1);
     setMessage("");
     setMessageType(null);
     setShowForm(true);
@@ -171,6 +223,10 @@ export default function CaregiversPage() {
       email: caregiver.email || "",
       notes: caregiver.notes || "",
     });
+    setPhotoFile(null);
+    setPhotoPreview("");
+    setRemovePhoto(false);
+    setPhotoInputKey((current) => current + 1);
     setMessage("");
     setMessageType(null);
     setShowForm(true);
@@ -179,7 +235,44 @@ export default function CaregiversPage() {
   function cancelEditing() {
     setEditingId(null);
     setForm(emptyForm);
+    setPhotoFile(null);
+    setPhotoPreview("");
+    setRemovePhoto(false);
+    setPhotoInputKey((current) => current + 1);
     setShowForm(false);
+    setMessage("");
+    setMessageType(null);
+  }
+
+  function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!CAREGIVER_PHOTO_TYPES.includes(file.type)) {
+      setMessage("Please choose a JPG, PNG or WebP image.");
+      setMessageType("error");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > CAREGIVER_PHOTO_MAX_SIZE) {
+      setMessage("The caregiver photo must be 5 MB or smaller.");
+      setMessageType("error");
+      event.target.value = "";
+      return;
+    }
+
+    setPhotoFile(file);
+    setRemovePhoto(false);
+    setMessage("");
+    setMessageType(null);
+  }
+
+  function markPhotoForRemoval() {
+    setPhotoFile(null);
+    setPhotoPreview("");
+    setRemovePhoto(true);
+    setPhotoInputKey((current) => current + 1);
     setMessage("");
     setMessageType(null);
   }
@@ -203,49 +296,105 @@ export default function CaregiversPage() {
     setMessage("");
     setMessageType(null);
 
-    const payload = {
-      full_name: fullName,
-      role,
-      phone: phone || null,
-      email: email || null,
-      notes: notes || null,
-      updated_at: new Date().toISOString(),
-    };
+    const caregiverId = editingId || crypto.randomUUID();
+    const previousPhotoPath = editingCaregiver?.photo_path || null;
+    let nextPhotoPath = removePhoto ? null : previousPhotoPath;
+    let uploadedPhotoPath: string | null = null;
 
-    const query = editingId
-      ? supabase
-          .from("caregivers")
-          .update(payload)
-          .eq("id", editingId)
-          .eq("family_id", family.id)
-      : supabase.from("caregivers").insert({
-          ...payload,
-          family_id: family.id,
-          created_by: userId,
-          status: "active",
-        });
+    try {
+      if (photoFile) {
+        const safeName = photoFile.name.replace(/[^a-zA-Z0-9._-]/g, "-");
+        uploadedPhotoPath = `${userId}/${caregiverId}/${Date.now()}-${safeName}`;
 
-    const { data, error } = await query.select(caregiverSelect).single();
-    setSaving(false);
+        const { error: uploadError } = await supabase.storage
+          .from(CAREGIVER_PHOTO_BUCKET)
+          .upload(uploadedPhotoPath, photoFile, {
+            cacheControl: "3600",
+            upsert: false,
+          });
 
-    if (error || !data) {
-      setMessage(error?.message || "Caregiver could not be saved.");
+        if (uploadError) throw uploadError;
+        nextPhotoPath = uploadedPhotoPath;
+      }
+
+      const payload = {
+        full_name: fullName,
+        role,
+        phone: phone || null,
+        email: email || null,
+        notes: notes || null,
+        photo_path: nextPhotoPath,
+        updated_at: new Date().toISOString(),
+      };
+
+      const query = editingId
+        ? supabase
+            .from("caregivers")
+            .update(payload)
+            .eq("id", editingId)
+            .eq("family_id", family.id)
+        : supabase.from("caregivers").insert({
+            id: caregiverId,
+            ...payload,
+            family_id: family.id,
+            created_by: userId,
+            status: "active",
+          });
+
+      const { data, error } = await query.select(caregiverSelect).single();
+      if (error || !data) {
+        throw error || new Error("Caregiver could not be saved.");
+      }
+
+      const savedCaregiver = data as Caregiver;
+      let savedPhotoUrl = "";
+
+      if (savedCaregiver.photo_path) {
+        const { data: signedPhoto } = await supabase.storage
+          .from(CAREGIVER_PHOTO_BUCKET)
+          .createSignedUrl(savedCaregiver.photo_path, 60 * 60);
+        savedPhotoUrl = signedPhoto?.signedUrl || "";
+      }
+
+      if (previousPhotoPath && previousPhotoPath !== savedCaregiver.photo_path) {
+        await supabase.storage.from(CAREGIVER_PHOTO_BUCKET).remove([previousPhotoPath]);
+      }
+
+      setCaregivers((current) => {
+        const withoutSaved = current.filter(
+          (caregiver) => caregiver.id !== savedCaregiver.id,
+        );
+        return [...withoutSaved, savedCaregiver].sort((first, second) =>
+          first.full_name.localeCompare(second.full_name),
+        );
+      });
+      setCaregiverPhotoUrls((current) => {
+        const next = { ...current };
+        if (savedPhotoUrl) {
+          next[savedCaregiver.id] = savedPhotoUrl;
+        } else {
+          delete next[savedCaregiver.id];
+        }
+        return next;
+      });
+      setEditingId(null);
+      setForm(emptyForm);
+      setPhotoFile(null);
+      setPhotoPreview("");
+      setRemovePhoto(false);
+      setPhotoInputKey((current) => current + 1);
+      setShowForm(false);
+      setMessage(editingId ? "Caregiver updated." : "Caregiver added.");
+      setMessageType("success");
+    } catch (error) {
+      if (uploadedPhotoPath) {
+        await supabase.storage.from(CAREGIVER_PHOTO_BUCKET).remove([uploadedPhotoPath]);
+      }
+      setMessage(error instanceof Error ? error.message : "Caregiver could not be saved.");
       setMessageType("error");
-      return;
+    } finally {
+      setSaving(false);
     }
-
-    const savedCaregiver = data as Caregiver;
-    setCaregivers((current) => {
-      const withoutSaved = current.filter((caregiver) => caregiver.id !== savedCaregiver.id);
-      return [...withoutSaved, savedCaregiver].sort((first, second) =>
-        first.full_name.localeCompare(second.full_name),
-      );
-    });
-    setEditingId(null);
-    setForm(emptyForm);
-    setShowForm(false);
-    setMessage(editingId ? "Caregiver updated." : "Caregiver added.");
-    setMessageType("success");
   }
 
   async function toggleCaregiverStatus(caregiver: Caregiver) {
@@ -288,6 +437,7 @@ export default function CaregiversPage() {
   function renderCaregiverCard(caregiver: Caregiver) {
     const caregiverInitial = caregiver.full_name.slice(0, 1).toUpperCase();
     const isActive = caregiver.status === "active";
+    const caregiverPhotoUrl = caregiverPhotoUrls[caregiver.id];
 
     return (
       <article
@@ -299,9 +449,17 @@ export default function CaregiversPage() {
         }`}
       >
         <div className="flex items-start justify-between gap-4">
-          <div className="flex h-16 w-16 items-center justify-center rounded-[22px] bg-gradient-to-br from-[#2563EB] to-[#22C55E] text-2xl font-black text-white shadow-lg shadow-blue-100">
-            {caregiverInitial}
-          </div>
+          {caregiverPhotoUrl ? (
+            <img
+              src={caregiverPhotoUrl}
+              alt={caregiver.full_name}
+              className="h-16 w-16 rounded-[22px] object-cover shadow-lg shadow-blue-100 ring-2 ring-white"
+            />
+          ) : (
+            <div className="flex h-16 w-16 items-center justify-center rounded-[22px] bg-gradient-to-br from-[#2563EB] to-[#22C55E] text-2xl font-black text-white shadow-lg shadow-blue-100">
+              {caregiverInitial}
+            </div>
+          )}
           <span
             className={`rounded-full px-3 py-1 text-[11px] font-bold ${
               isActive
@@ -486,6 +644,67 @@ export default function CaregiversPage() {
 
             <div className="p-5 sm:p-7">
               <div className="grid gap-5 md:grid-cols-2">
+                <div className="rounded-[26px] border border-blue-100 bg-[#F8FAFC] p-5 md:col-span-2">
+                  <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    {formPhotoSrc ? (
+                      <img
+                        src={formPhotoSrc}
+                        alt="Caregiver photo preview"
+                        className="h-28 w-28 shrink-0 rounded-[30px] object-cover shadow-lg shadow-blue-100 ring-4 ring-white"
+                      />
+                    ) : (
+                      <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-[30px] bg-gradient-to-br from-[#2563EB] to-[#22C55E] text-4xl font-black text-white shadow-lg shadow-blue-100 ring-4 ring-white">
+                        {form.fullName.trim().slice(0, 1).toUpperCase() || <CaregiverIcon />}
+                      </div>
+                    )}
+
+                    <div>
+                      <p className="text-sm font-black text-[#0F172A]">Profile photo</p>
+                      <p
+                        id="caregiver-photo-help"
+                        className="mt-1 text-xs leading-5 text-[#64748B]"
+                      >
+                        JPG, PNG or WebP. Maximum file size 5 MB.
+                      </p>
+                      {removePhoto && editingCaregiver?.photo_path && (
+                        <p className="mt-2 text-xs font-bold text-[#EF4444]">
+                          The current photo will be removed when you save.
+                        </p>
+                      )}
+
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <label
+                          htmlFor="caregiver-photo"
+                          className="cursor-pointer rounded-full bg-[#2563EB] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1D4ED8]"
+                        >
+                          {formPhotoSrc ? "Replace photo" : "Choose photo"}
+                        </label>
+                        <input
+                          key={photoInputKey}
+                          id="caregiver-photo"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={handlePhotoChange}
+                          aria-describedby="caregiver-photo-help"
+                          disabled={saving}
+                          className="sr-only"
+                        />
+                        {(formPhotoSrc ||
+                          (!removePhoto && Boolean(editingCaregiver?.photo_path))) && (
+                          <button
+                            type="button"
+                            onClick={markPhotoForRemoval}
+                            disabled={saving}
+                            className="rounded-full bg-white px-5 py-2.5 text-xs font-bold text-[#EF4444] ring-1 ring-red-100 transition hover:bg-red-50"
+                          >
+                            Remove photo
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <label className="text-sm font-bold text-[#0F172A]">
                   Full name
                   <input
