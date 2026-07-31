@@ -48,9 +48,15 @@ const navItems = [
 function CareOSLogo() {
   return (
     <div className="flex items-center gap-3">
-      <div className="flex h-12 w-12 items-center justify-center rounded-[18px] border-[4px] border-[#2563EB] bg-white text-[#22C55E] shadow-lg shadow-blue-100">♥</div>
+      <div className="relative flex h-12 w-12 items-center justify-center rounded-[18px] border-[4px] border-[#2563EB] bg-white shadow-lg shadow-blue-100">
+        <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#22C55E] text-white">
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 fill-current">
+            <path d="M12 20.2 5.9 14.7C2.5 11.6 2.3 7.1 5.4 4.8 7.2 3.5 9.8 3.8 12 6c2.2-2.2 4.8-2.5 6.6-1.2 3.1 2.3 2.9 6.8-.5 9.9L12 20.2Z" />
+          </svg>
+        </div>
+      </div>
       <div>
-        <div className="text-2xl font-black tracking-tight">CareOS</div>
+        <div className="text-2xl font-black tracking-tight text-[#0F172A]">CareOS</div>
         <div className="hidden text-xs font-medium text-[#64748B] sm:block">Trusted care for kids, pets and home</div>
       </div>
     </div>
