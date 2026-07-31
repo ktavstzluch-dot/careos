@@ -35,6 +35,7 @@ type CareSession = {
   id: string;
   family_id: string;
   dependent_id: string;
+  caregiver_id: string | null;
   title: string | null;
   care_type: string | null;
   caregiver_name: string | null;
@@ -90,7 +91,7 @@ const navItems = [
 ];
 
 const sessionSelect =
-  "id, family_id, dependent_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_started_at, actual_ended_at, planned_actions, notes, instructions, created_at";
+  "id, family_id, dependent_id, caregiver_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_started_at, actual_ended_at, planned_actions, notes, instructions, created_at";
 
 const eventSelect =
   "id, family_id, session_id, dependent_id, source, planned_action_id, event_type, label, notes, photo_url, completed_at, created_at, updated_at";
@@ -262,6 +263,7 @@ export default function SessionCareLogPage() {
   const router = useRouter();
 
   const sessionId = params.sessionId;
+  const [userId, setUserId] = useState("");
   const [email, setEmail] = useState<string | undefined>("");
   const [displayName, setDisplayName] = useState("CareOS Family");
   const [avatarUrl, setAvatarUrl] = useState("");
@@ -281,6 +283,11 @@ export default function SessionCareLogPage() {
   const [messageType, setMessageType] = useState<"success" | "error" | null>(null);
   const [activeTab, setActiveTab] = useState<CareWorkspaceTab>("plan");
   const [photoViewerIndex, setPhotoViewerIndex] = useState<number | null>(null);
+  const [caregiverRatingId, setCaregiverRatingId] = useState<string | null>(null);
+  const [caregiverRating, setCaregiverRating] = useState<number | null>(null);
+  const [hoveredRating, setHoveredRating] = useState<number | null>(null);
+  const [savingRating, setSavingRating] = useState(false);
+  const [ratingMessage, setRatingMessage] = useState("");
   const [addedForm, setAddedForm] = useState<AddedActionForm>({
     event_type: "meal",
     label: "Meal",
@@ -298,6 +305,7 @@ export default function SessionCareLogPage() {
     }
 
     const profile = getProfileFromUser(userData.user);
+    setUserId(userData.user.id);
     setEmail(profile.email);
     setDisplayName(profile.displayName);
     setAvatarUrl(profile.avatarUrl);
@@ -313,6 +321,8 @@ export default function SessionCareLogPage() {
       setSession(null);
       setDependent(null);
       setEvents([]);
+      setCaregiverRatingId(null);
+      setCaregiverRating(null);
       setLoading(false);
       return;
     }
@@ -330,6 +340,8 @@ export default function SessionCareLogPage() {
       setSession(null);
       setDependent(null);
       setEvents([]);
+      setCaregiverRatingId(null);
+      setCaregiverRating(null);
       setLoading(false);
       return;
     }
@@ -357,6 +369,22 @@ export default function SessionCareLogPage() {
       .order("created_at", { ascending: true });
 
     setEvents((eventsData || []) as CareEvent[]);
+
+    if (loadedSession.caregiver_id) {
+      const { data: ratingData } = await supabase
+        .from("caregiver_ratings")
+        .select("id, rating")
+        .eq("care_session_id", loadedSession.id)
+        .eq("family_id", familyData.id)
+        .maybeSingle();
+
+      setCaregiverRatingId(ratingData?.id || null);
+      setCaregiverRating(ratingData?.rating || null);
+    } else {
+      setCaregiverRatingId(null);
+      setCaregiverRating(null);
+    }
+
     setLoading(false);
   }
 
@@ -441,6 +469,7 @@ export default function SessionCareLogPage() {
   const isCareActive = Boolean(session?.status === "active" && session.actual_started_at && !session.actual_ended_at);
   const isCareNotStarted = Boolean(session && !session.actual_started_at);
   const isCareCompleted = Boolean(session && (session.status === "completed" || session.actual_ended_at));
+  const visibleRating = hoveredRating ?? caregiverRating ?? 0;
   const isCareCancelled = session?.status === "cancelled";
   const careStatusSteps = isCareCancelled
     ? [
@@ -533,6 +562,57 @@ export default function SessionCareLogPage() {
     setSession(updatedSession);
     setMessage("Care completed.");
     setMessageType("success");
+  }
+
+  async function saveCaregiverRating(nextRating: number) {
+    if (
+      !family ||
+      !session ||
+      !session.caregiver_id ||
+      !userId ||
+      !isCareCompleted ||
+      savingRating
+    ) {
+      return;
+    }
+
+    setSavingRating(true);
+    setRatingMessage("");
+
+    const now = new Date().toISOString();
+    const ratingResult = caregiverRatingId
+      ? await supabase
+          .from("caregiver_ratings")
+          .update({
+            rating: nextRating,
+            updated_at: now,
+          })
+          .eq("id", caregiverRatingId)
+          .eq("family_id", family.id)
+          .select("id, rating")
+          .maybeSingle()
+      : await supabase
+          .from("caregiver_ratings")
+          .insert({
+            family_id: family.id,
+            care_session_id: session.id,
+            caregiver_id: session.caregiver_id,
+            rating: nextRating,
+            rated_by: userId,
+          })
+          .select("id, rating")
+          .maybeSingle();
+
+    setSavingRating(false);
+
+    if (ratingResult.error || !ratingResult.data) {
+      setRatingMessage(ratingResult.error?.message || "Rating could not be saved.");
+      return;
+    }
+
+    setCaregiverRatingId(ratingResult.data.id);
+    setCaregiverRating(ratingResult.data.rating);
+    setRatingMessage(caregiverRatingId ? "Rating updated." : "Thank you for your rating.");
   }
 
   async function completePlannedAction(action: PlannedAction) {
@@ -1617,6 +1697,66 @@ export default function SessionCareLogPage() {
                 )}
               </div>
             </section>
+
+            {isCareCompleted && session.caregiver_id && (
+              <section className="rounded-[36px] border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-6 shadow-xl shadow-blue-100/45">
+                <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[#2563EB]">
+                  Caregiver rating
+                </p>
+                <h2 className="mt-2 text-2xl font-black text-[#0F172A]">
+                  Rate {session.caregiver_name || "this caregiver"}
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-[#64748B]">
+                  How was your care experience? Choose from 1 to 5 stars.
+                </p>
+
+                <div
+                  className="mt-5 flex items-center gap-1"
+                  onMouseLeave={() => setHoveredRating(null)}
+                >
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => saveCaregiverRating(star)}
+                      onMouseEnter={() => setHoveredRating(star)}
+                      onFocus={() => setHoveredRating(star)}
+                      onBlur={() => setHoveredRating(null)}
+                      disabled={savingRating}
+                      aria-label={`Rate ${star} out of 5`}
+                      aria-pressed={caregiverRating === star}
+                      className={`rounded-xl px-1 text-4xl leading-none transition hover:scale-110 focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:ring-offset-2 disabled:cursor-wait ${
+                        star <= visibleRating ? "text-[#2563EB]" : "text-blue-100"
+                      }`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-4 min-h-6 text-sm font-semibold">
+                  {savingRating ? (
+                    <span className="text-[#64748B]">Saving rating...</span>
+                  ) : ratingMessage ? (
+                    <span
+                      className={
+                        ratingMessage.includes("could not")
+                          ? "text-[#EF4444]"
+                          : "text-[#16A34A]"
+                      }
+                    >
+                      {ratingMessage}
+                    </span>
+                  ) : caregiverRating ? (
+                    <span className="text-[#2563EB]">
+                      Your rating: {caregiverRating} out of 5
+                    </span>
+                  ) : (
+                    <span className="text-[#64748B]">No rating yet</span>
+                  )}
+                </div>
+              </section>
+            )}
 
           </aside>
         </section>
