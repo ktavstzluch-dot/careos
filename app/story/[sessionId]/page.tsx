@@ -364,7 +364,6 @@ export default function CareStoryPlaceholderPage() {
         const { data: ratingData } = await supabase
           .from("caregiver_ratings")
           .select("rating")
-          .eq("family_id", familyData.id)
           .eq("care_session_id", loadedSession.id)
           .maybeSingle();
 
