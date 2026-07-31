@@ -281,7 +281,9 @@ export default function CaregiverMarketplacePage() {
     <main className="min-h-screen bg-[#F8FAFC] pb-24 text-[#0F172A]">
       <header className="sticky top-0 z-30 border-b border-blue-100 bg-white/95 px-5 py-4 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
-          <button onClick={() => router.push("/dashboard")}><CareOSLogo /></button>
+          <button onClick={() => router.push("/dashboard")} className="text-left">
+            <CareOSLogo />
+          </button>
           <nav className="hidden rounded-full bg-[#F8FAFC] p-1 md:flex">
             {navItems.map((item) => <button key={item.label} onClick={() => router.push(item.href)} className={`rounded-full px-5 py-2.5 text-sm font-bold ${item.label === "Profile" ? "bg-[#2563EB] text-white" : "text-[#64748B]"}`}>{item.label}</button>)}
           </nav>
