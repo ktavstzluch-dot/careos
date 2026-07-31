@@ -473,29 +473,10 @@ export default function CaregiversPage() {
     router.push("/sign-in");
   }
 
-  async function copyCaregiverInvite(caregiver: Caregiver) {
-    if (!caregiver.email) {
-      setMessage("Add the caregiver email before creating an invitation link.");
-      setMessageType("error");
-      return;
-    }
-
-    const inviteUrl = `${window.location.origin}/sign-up?role=caregiver&email=${encodeURIComponent(caregiver.email)}`;
-
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
-      setMessage(`Invitation link for ${caregiver.full_name} copied.`);
-      setMessageType("success");
-    } catch {
-      setMessage(`Invitation link: ${inviteUrl}`);
-      setMessageType("success");
-    }
-  }
-
   function renderCaregiverCard(caregiver: Caregiver) {
     const caregiverInitial = caregiver.full_name.slice(0, 1).toUpperCase();
     const isActive = caregiver.status === "active";
-    const caregiverPhotoUrl = caregiverPhotoUrls[caregiver.id];
+    const caregiverPhotoUrl = caregiverPhotoUrls[caregiver.id] || caregiver.marketplace_photo_url;
     const ratingSummary = caregiverRatings[caregiver.id];
 
     return (
@@ -539,7 +520,7 @@ export default function CaregiversPage() {
               : "bg-amber-50 text-amber-700"
           }`}
         >
-          {caregiver.auth_user_id ? "Account connected" : "Invitation pending"}
+          {caregiver.auth_user_id ? "Marketplace caregiver" : "Private contact"}
         </span>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <div
@@ -589,15 +570,6 @@ export default function CaregiversPage() {
           >
             Edit
           </button>
-          {!caregiver.auth_user_id && isActive && (
-            <button
-              type="button"
-              onClick={() => copyCaregiverInvite(caregiver)}
-              className="rounded-full bg-[#2563EB] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#1D4ED8]"
-            >
-              Copy invite link
-            </button>
-          )}
           <button
             type="button"
             onClick={() => toggleCaregiverStatus(caregiver)}
@@ -702,13 +674,22 @@ export default function CaregiversPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={startAdding}
-              className="rounded-full bg-[#2563EB] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-[#1D4ED8]"
-            >
-              Add caregiver
-            </button>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => router.push("/profile/caregivers/search")}
+                className="rounded-full bg-[#2563EB] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-[#1D4ED8]"
+              >
+                Find a caregiver
+              </button>
+              <button
+                type="button"
+                onClick={startAdding}
+                className="rounded-full bg-white px-6 py-3 text-sm font-bold text-[#64748B] ring-1 ring-blue-100 transition hover:bg-blue-50 hover:text-[#2563EB]"
+              >
+                Add private contact
+              </button>
+            </div>
           </div>
 
           <div className="mt-7 grid grid-cols-2 gap-3 sm:max-w-sm">
@@ -924,14 +905,14 @@ export default function CaregiversPage() {
               </div>
               <p className="mt-4 text-lg font-black text-[#0F172A]">No caregivers yet</p>
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#64748B]">
-                Add a trusted caregiver here, then select them when creating a care session.
+                Browse verified profiles, compare ratings and prices, then add someone to your care team.
               </p>
               <button
                 type="button"
-                onClick={startAdding}
+                onClick={() => router.push("/profile/caregivers/search")}
                 className="mt-5 rounded-full bg-[#2563EB] px-5 py-3 text-sm font-bold text-white"
               >
-                Add first caregiver
+                Browse caregivers
               </button>
             </div>
           ) : (
