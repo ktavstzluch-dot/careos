@@ -599,51 +599,6 @@ export default function CareStoryPlaceholderPage() {
                       </div>
                       <p className="mt-2 text-sm font-bold text-[#0F172A]">{session.title || "Care Session"}</p>
                       <p className="mt-1 text-sm font-semibold text-[#64748B]">Care by {storyCaregiver}</p>
-                      {caregiverRating && (
-                        <div className="mt-4 inline-flex items-center gap-3 rounded-[22px] border border-blue-100 bg-white/90 p-3 pr-4 shadow-sm">
-                          {caregiverPhotoUrl ? (
-                            <img
-                              src={caregiverPhotoUrl}
-                              alt={ratedCaregiverName}
-                              className="h-12 w-12 rounded-[17px] object-cover ring-2 ring-white"
-                            />
-                          ) : (
-                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[17px] bg-gradient-to-br from-[#2563EB] to-[#22C55E] text-lg font-black text-white">
-                              {(ratedCaregiverName || storyCaregiver)
-                                .slice(0, 1)
-                                .toUpperCase()}
-                            </div>
-                          )}
-                          <div>
-                            <p className="text-sm font-black text-[#0F172A]">
-                              {ratedCaregiverName || storyCaregiver}
-                            </p>
-                            <div className="mt-1 flex items-center gap-2">
-                              <div
-                                className="flex items-center gap-0.5"
-                                aria-label={`Caregiver rating: ${caregiverRating} out of 5`}
-                              >
-                                {[1, 2, 3, 4, 5].map((star) => (
-                                  <span
-                                    key={star}
-                                    aria-hidden="true"
-                                    className={`text-lg leading-none ${
-                                      star <= caregiverRating
-                                        ? "text-[#2563EB]"
-                                        : "text-blue-100"
-                                    }`}
-                                  >
-                                    ★
-                                  </span>
-                                ))}
-                              </div>
-                              <span className="text-xs font-bold text-[#64748B]">
-                                {caregiverRating}/5
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -661,6 +616,51 @@ export default function CareStoryPlaceholderPage() {
                       <p className="mt-2 text-sm font-black text-[#0F172A]">{formatTimeRange(session.starts_at, session.ends_at)}</p>
                       {family?.name && <p className="mt-1 text-xs font-semibold text-[#64748B]">{family.name}</p>}
                     </div>
+                    {caregiverRating && (
+                      <div className="flex items-center gap-3 rounded-[24px] border border-blue-100 bg-white/90 p-4 shadow-sm sm:col-span-2">
+                        {caregiverPhotoUrl ? (
+                          <img
+                            src={caregiverPhotoUrl}
+                            alt={ratedCaregiverName}
+                            className="h-12 w-12 rounded-[17px] object-cover ring-2 ring-white"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[17px] bg-gradient-to-br from-[#2563EB] to-[#22C55E] text-lg font-black text-white">
+                            {(ratedCaregiverName || storyCaregiver)
+                              .slice(0, 1)
+                              .toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <p className="text-sm font-black text-[#0F172A]">
+                            {ratedCaregiverName || storyCaregiver}
+                          </p>
+                          <div className="mt-1 flex items-center gap-2">
+                            <div
+                              className="flex items-center gap-0.5"
+                              aria-label={`Caregiver rating: ${caregiverRating} out of 5`}
+                            >
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <span
+                                  key={star}
+                                  aria-hidden="true"
+                                  className={`text-lg leading-none ${
+                                    star <= caregiverRating
+                                      ? "text-[#2563EB]"
+                                      : "text-blue-100"
+                                  }`}
+                                >
+                                  ★
+                                </span>
+                              ))}
+                            </div>
+                            <span className="text-xs font-bold text-[#64748B]">
+                              {caregiverRating}/5
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
