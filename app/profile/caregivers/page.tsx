@@ -184,13 +184,35 @@ export default function CaregiversPage() {
       ),
     );
 
+    const marketplaceUserIds = loadedCaregivers
+      .map((caregiver) => caregiver.auth_user_id)
+      .filter((id): id is string => Boolean(id));
+    const { data: marketplacePhotoData } = marketplaceUserIds.length > 0
+      ? await supabase
+          .from("caregiver_marketplace_profiles")
+          .select("user_id, photo_url, photo_path")
+          .in("user_id", marketplaceUserIds)
+      : { data: [] };
+    const marketplacePhotos = new Map(
+      (marketplacePhotoData || []).map((item) => [item.user_id, item]),
+    );
+
     const photoEntries = await Promise.all(
       loadedCaregivers.map(async (caregiver) => {
-        if (!caregiver.photo_path) return null;
+        const marketplacePhoto = caregiver.auth_user_id
+          ? marketplacePhotos.get(caregiver.auth_user_id)
+          : null;
+        const storedPhotoPath = caregiver.photo_path || marketplacePhoto?.photo_path;
+
+        if (!storedPhotoPath) {
+          return marketplacePhoto
+            ? ([caregiver.id, marketplacePhoto.photo_url || ""] as const)
+            : null;
+        }
 
         const { data: signedPhoto } = await supabase.storage
           .from(CAREGIVER_PHOTO_BUCKET)
-          .createSignedUrl(caregiver.photo_path, 60 * 60);
+          .createSignedUrl(storedPhotoPath, 60 * 60);
 
         return signedPhoto?.signedUrl
           ? ([caregiver.id, signedPhoto.signedUrl] as const)
@@ -478,7 +500,9 @@ export default function CaregiversPage() {
   function renderCaregiverCard(caregiver: Caregiver) {
     const caregiverInitial = caregiver.full_name.slice(0, 1).toUpperCase();
     const isActive = caregiver.status === "active";
-    const caregiverPhotoUrl = caregiverPhotoUrls[caregiver.id] || caregiver.marketplace_photo_url;
+    const caregiverPhotoUrl = Object.prototype.hasOwnProperty.call(caregiverPhotoUrls, caregiver.id)
+      ? caregiverPhotoUrls[caregiver.id]
+      : caregiver.marketplace_photo_url;
     const ratingSummary = caregiverRatings[caregiver.id];
 
     return (

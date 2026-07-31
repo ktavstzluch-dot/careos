@@ -422,7 +422,7 @@ export default function SessionCareLogPage() {
     if (loadedSession.caregiver_id) {
       const { data: caregiverData } = await supabase
         .from("caregivers")
-        .select("full_name, photo_path, marketplace_photo_url")
+        .select("full_name, photo_path, marketplace_photo_url, auth_user_id")
         .eq("id", loadedSession.caregiver_id)
         .eq("family_id", familyData.id)
         .maybeSingle();
@@ -438,7 +438,28 @@ export default function SessionCareLogPage() {
 
         setCaregiverPhotoUrl(signedPhoto?.signedUrl || "");
       } else {
-        setCaregiverPhotoUrl(caregiverData?.marketplace_photo_url || "");
+        let marketplacePhotoUrl = "";
+        if (caregiverData?.auth_user_id) {
+          const { data: marketplacePhoto } = await supabase
+            .from("caregiver_marketplace_profiles")
+            .select("photo_url, photo_path")
+            .eq("user_id", caregiverData.auth_user_id)
+            .maybeSingle();
+
+          if (marketplacePhoto?.photo_path) {
+            const { data: signedPhoto } = await supabase.storage
+              .from("caregiver-photos")
+              .createSignedUrl(marketplacePhoto.photo_path, 60 * 60);
+            marketplacePhotoUrl = signedPhoto?.signedUrl || "";
+          } else {
+            marketplacePhotoUrl = marketplacePhoto
+              ? marketplacePhoto.photo_url || ""
+              : caregiverData.marketplace_photo_url || "";
+          }
+        } else {
+          marketplacePhotoUrl = caregiverData?.marketplace_photo_url || "";
+        }
+        setCaregiverPhotoUrl(marketplacePhotoUrl);
       }
 
       const { data: ratingData } = await supabase
