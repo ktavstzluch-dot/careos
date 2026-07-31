@@ -31,7 +31,14 @@ type CareSession = {
   ends_at: string | null;
   actual_started_at: string | null;
   actual_ended_at: string | null;
+  notes: string | null;
   instructions: string | null;
+  planned_actions: Array<{
+    id: string;
+    type: string;
+    label: string;
+    notes?: string;
+  }>;
 };
 
 type Dependent = {
@@ -114,7 +121,13 @@ const navigation: Array<{ id: CaregiverSection; label: string; href: string }> =
 function CareOSLogo() {
   return (
     <div className="flex items-center gap-3">
-      <div className="flex h-12 w-12 items-center justify-center rounded-[18px] border-[4px] border-[#2563EB] bg-white text-[#22C55E] shadow-lg shadow-blue-100">♥</div>
+      <div className="relative flex h-12 w-12 items-center justify-center rounded-[18px] border-[4px] border-[#2563EB] bg-white shadow-lg shadow-blue-100">
+        <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#22C55E] text-white">
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 fill-current">
+            <path d="M12 20.2 5.9 14.7C2.5 11.6 2.3 7.1 5.4 4.8 7.2 3.5 9.8 3.8 12 6c2.2-2.2 4.8-2.5 6.6-1.2 3.1 2.3 2.9 6.8-.5 9.9L12 20.2Z" />
+          </svg>
+        </div>
+      </div>
       <div>
         <div className="text-2xl font-black tracking-tight text-[#0F172A]">CareOS</div>
         <div className="text-xs font-medium text-[#64748B]">Caregiver workspace</div>
@@ -129,9 +142,26 @@ function formatSessionDate(value: string | null) {
     weekday: "short",
     month: "short",
     day: "numeric",
+  }).format(new Date(value));
+}
+
+function formatSessionTime(value: string | null) {
+  if (!value) return "To be confirmed";
+  return new Intl.DateTimeFormat("en", {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(value));
+}
+
+function formatDuration(startValue: string | null, endValue: string | null) {
+  if (!startValue || !endValue) return "To be confirmed";
+  const minutes = Math.max(0, Math.round((new Date(endValue).getTime() - new Date(startValue).getTime()) / 60000));
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  if (!hours) return `${remainingMinutes}m`;
+  if (!remainingMinutes) return `${hours}h`;
+  return `${hours}h ${remainingMinutes}m`;
 }
 
 function getFamilyName(link: CaregiverLink | undefined) {
@@ -166,6 +196,7 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
   const [removePhoto, setRemovePhoto] = useState(false);
   const [photoInputKey, setPhotoInputKey] = useState(0);
   const [respondingSessionId, setRespondingSessionId] = useState("");
+  const [selectedRequestId, setSelectedRequestId] = useState("");
 
   async function loadWorkspace() {
     setLoading(true);
@@ -253,11 +284,14 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
 
     const { data: sessionData } = await supabase
       .from("care_sessions")
-      .select("id, family_id, dependent_id, caregiver_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_started_at, actual_ended_at, instructions")
+      .select("id, family_id, dependent_id, caregiver_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_started_at, actual_ended_at, notes, instructions, planned_actions")
       .in("caregiver_id", caregiverIds)
       .order("starts_at", { ascending: true });
 
-    const loadedSessions = (sessionData || []) as CareSession[];
+    const loadedSessions = ((sessionData || []) as CareSession[]).map((session) => ({
+      ...session,
+      planned_actions: Array.isArray(session.planned_actions) ? session.planned_actions : [],
+    }));
     setSessions(loadedSessions);
 
     const dependentIds = [...new Set(loadedSessions.map((session) => session.dependent_id))];
@@ -314,6 +348,7 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
   const logSessions = sessions.filter((session) => session.status === "active" || session.status === "completed");
   const activeChat = chats.find((chat) => chat.id === activeChatId) || null;
   const activeMessages = messages.filter((item) => item.chat_id === activeChatId);
+  const selectedRequest = sessions.find((session) => session.id === selectedRequestId) || null;
   const initials = (profile?.display_name || "C").slice(0, 1).toUpperCase();
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
@@ -358,7 +393,7 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
       .eq("id", session.id)
       .eq("family_id", session.family_id)
       .eq("status", "pending")
-      .select("id, family_id, dependent_id, caregiver_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_started_at, actual_ended_at, instructions")
+      .select("id, family_id, dependent_id, caregiver_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_started_at, actual_ended_at, notes, instructions, planned_actions")
       .maybeSingle();
 
     setRespondingSessionId("");
@@ -369,7 +404,9 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
     }
 
     const updatedSession = data as CareSession;
+    updatedSession.planned_actions = Array.isArray(updatedSession.planned_actions) ? updatedSession.planned_actions : [];
     setSessions((current) => current.map((item) => (item.id === updatedSession.id ? updatedSession : item)));
+    setSelectedRequestId("");
     setMessage(nextStatus === "scheduled" ? "Care request confirmed." : "Care request declined.");
   }
 
@@ -543,10 +580,27 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
               </span>
             </div>
             <p className="mt-3 text-sm font-bold text-[#0F172A]">{formatSessionDate(session.starts_at)}</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <div className="rounded-2xl bg-[#F8FAFC] px-3 py-2">
+                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#94A3B8]">Start</p>
+                <p className="mt-0.5 text-sm font-black text-[#0F172A]">{formatSessionTime(session.starts_at)}</p>
+              </div>
+              <div className="rounded-2xl bg-[#F8FAFC] px-3 py-2">
+                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#94A3B8]">Finish</p>
+                <p className="mt-0.5 text-sm font-black text-[#0F172A]">{formatSessionTime(session.ends_at)}</p>
+              </div>
+            </div>
             <p className="mt-1 text-xs font-semibold text-[#64748B]">{familyName}</p>
             {session.instructions && <p className="mt-3 line-clamp-2 rounded-2xl bg-[#F8FAFC] p-3 text-sm leading-6 text-[#64748B]">{session.instructions}</p>}
             {session.status === "pending" && (
               <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedRequestId(session.id)}
+                  className="rounded-full bg-blue-50 px-4 py-2 text-xs font-bold text-[#2563EB]"
+                >
+                  View details
+                </button>
                 <button
                   type="button"
                   onClick={() => respondToCareRequest(session, "scheduled")}
@@ -582,7 +636,7 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
     <main className="min-h-screen bg-[#F8FAFC] pb-28 text-[#0F172A]">
       <header className="sticky top-0 z-30 border-b border-blue-100 bg-white/95 px-5 py-4 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
-          <button onClick={() => router.push("/caregiver")}><CareOSLogo /></button>
+          <button onClick={() => router.push("/caregiver")} className="text-left"><CareOSLogo /></button>
           <nav className="hidden rounded-full bg-[#F8FAFC] p-1 md:flex">
             {navigation.map((item) => (
               <button key={item.id} onClick={() => router.push(item.href)} className={`rounded-full px-5 py-2.5 text-sm font-bold ${activeSection === item.id ? "bg-[#2563EB] text-white shadow-lg shadow-blue-200" : "text-[#64748B]"}`}>{item.label}</button>
@@ -734,6 +788,105 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
           </>
         )}
       </section>
+
+      {selectedRequest && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="care-request-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-sm"
+          onClick={() => setSelectedRequestId("")}
+        >
+          <section
+            className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-[34px] border border-blue-100 bg-white p-6 shadow-2xl md:p-8"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-black uppercase tracking-[0.16em] text-[#2563EB]">Care request</p>
+                <h2 id="care-request-title" className="mt-2 text-3xl font-black text-[#0F172A]">
+                  {selectedRequest.title || selectedRequest.care_type || "Care session"}
+                </h2>
+                <p className="mt-2 font-semibold text-[#64748B]">
+                  {dependentById[selectedRequest.dependent_id]?.name || "Loved one"} · {getFamilyName(linkById[selectedRequest.caregiver_id || ""])}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRequestId("")}
+                aria-label="Close care request"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F8FAFC] text-xl font-bold text-[#64748B]"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="mt-6 grid gap-3 sm:grid-cols-4">
+              <div className="rounded-[22px] bg-blue-50 p-4 sm:col-span-2">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748B]">Date</p>
+                <p className="mt-1 font-black text-[#0F172A]">{formatSessionDate(selectedRequest.starts_at)}</p>
+              </div>
+              <div className="rounded-[22px] bg-[#F8FAFC] p-4">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748B]">Start</p>
+                <p className="mt-1 font-black text-[#0F172A]">{formatSessionTime(selectedRequest.starts_at)}</p>
+              </div>
+              <div className="rounded-[22px] bg-[#F8FAFC] p-4">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748B]">Finish</p>
+                <p className="mt-1 font-black text-[#0F172A]">{formatSessionTime(selectedRequest.ends_at)}</p>
+              </div>
+            </div>
+
+            <div className="mt-3 rounded-[22px] bg-emerald-50 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748B]">Estimated duration</p>
+              <p className="mt-1 font-black text-[#0F172A]">{formatDuration(selectedRequest.starts_at, selectedRequest.ends_at)}</p>
+            </div>
+
+            <div className="mt-6">
+              <h3 className="text-xl font-black text-[#0F172A]">What needs to be done</h3>
+              {selectedRequest.planned_actions.length ? (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {selectedRequest.planned_actions.map((action) => (
+                    <div key={action.id} className="rounded-[22px] border border-blue-100 bg-[#F8FAFC] p-4">
+                      <p className="font-black text-[#0F172A]">{action.label}</p>
+                      {action.notes && <p className="mt-1 text-sm leading-6 text-[#64748B]">{action.notes}</p>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-3 rounded-[22px] bg-[#F8FAFC] p-4 text-sm font-semibold text-[#64748B]">No individual care actions were added.</p>
+              )}
+            </div>
+
+            <div className="mt-6">
+              <h3 className="text-xl font-black text-[#0F172A]">Care instructions</h3>
+              <p className="mt-3 whitespace-pre-wrap rounded-[22px] bg-[#F8FAFC] p-4 text-sm leading-7 text-[#64748B]">
+                {selectedRequest.notes || selectedRequest.instructions || "No additional instructions were added."}
+              </p>
+            </div>
+
+            {selectedRequest.status === "pending" && (
+              <div className="mt-7 flex flex-col-reverse gap-3 border-t border-blue-100 pt-6 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => respondToCareRequest(selectedRequest, "cancelled")}
+                  disabled={respondingSessionId === selectedRequest.id}
+                  className="rounded-full border border-red-100 bg-red-50 px-6 py-3 text-sm font-bold text-[#EF4444] disabled:opacity-50"
+                >
+                  Decline request
+                </button>
+                <button
+                  type="button"
+                  onClick={() => respondToCareRequest(selectedRequest, "scheduled")}
+                  disabled={respondingSessionId === selectedRequest.id}
+                  className="rounded-full bg-[#2563EB] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-200 disabled:bg-slate-300"
+                >
+                  {respondingSessionId === selectedRequest.id ? "Saving..." : "Confirm care"}
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
 
       <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-blue-100 bg-white/95 p-2 backdrop-blur-xl md:hidden">{navigation.map((item) => <button key={item.id} onClick={() => router.push(item.href)} className={`rounded-2xl p-2 text-[10px] font-bold ${activeSection === item.id ? "bg-blue-50 text-[#2563EB]" : "text-[#64748B]"}`}>{item.label}</button>)}</nav>
     </main>
