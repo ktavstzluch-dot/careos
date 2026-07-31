@@ -629,6 +629,16 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
                   ) : (
                     <div className="mx-auto flex h-32 w-32 items-center justify-center rounded-[38px] bg-[#2563EB] text-4xl font-black text-white">{initials}</div>
                   )}
+                  <div className="mt-3 flex flex-wrap justify-center gap-2">
+                    <label className="cursor-pointer rounded-full bg-[#2563EB] px-4 py-2 text-xs font-bold text-white">
+                      {photoPreview || marketplaceForm.photoUrl || caregiverPhotoUrl ? "Change photo" : "Add photo"}
+                      <input key={photoInputKey} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} className="sr-only" />
+                    </label>
+                    {(photoPreview || (!removePhoto && (marketplaceForm.photoUrl || caregiverPhotoUrl))) && (
+                      <button type="button" onClick={markPhotoForRemoval} className="rounded-full bg-red-50 px-4 py-2 text-xs font-bold text-[#EF4444]">Remove</button>
+                    )}
+                  </div>
+                  <p className="mt-2 text-[11px] font-medium text-[#94A3B8]">JPG, PNG or WebP · up to 5 MB</p>
                   <h2 className="mt-4 text-2xl font-black">{profileName || profile?.display_name}</h2>
                   <p className="mt-2 font-bold text-[#2563EB]">{marketplaceForm.primaryRole}</p>
                   <div className="mt-5 rounded-[22px] bg-blue-50 p-4">
@@ -648,27 +658,6 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
                       <input type="checkbox" checked={marketplaceForm.published} onChange={(event) => setMarketplaceForm((current) => ({ ...current, published: event.target.checked }))} className="h-4 w-4 accent-[#2563EB]" />
                       Publish profile
                     </label>
-                  </div>
-
-                  <div className="mt-7 flex flex-wrap items-center gap-5 rounded-[26px] border border-blue-100 bg-[#F8FAFC] p-5">
-                    {photoPreview || (!removePhoto && (marketplaceForm.photoUrl || caregiverPhotoUrl)) ? (
-                      <img src={photoPreview || marketplaceForm.photoUrl || caregiverPhotoUrl} alt="Profile preview" className="h-24 w-24 rounded-[28px] object-cover" />
-                    ) : (
-                      <div className="flex h-24 w-24 items-center justify-center rounded-[28px] bg-[#2563EB] text-3xl font-black text-white">{initials}</div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-black">Profile photo</p>
-                      <p className="mt-1 text-xs leading-5 text-[#64748B]">JPG, PNG or WebP. Maximum size 5 MB.</p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <label className="cursor-pointer rounded-full bg-[#2563EB] px-4 py-2 text-xs font-bold text-white">
-                          {photoPreview || marketplaceForm.photoUrl || caregiverPhotoUrl ? "Change photo" : "Add photo"}
-                          <input key={photoInputKey} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} className="sr-only" />
-                        </label>
-                        {(photoPreview || (!removePhoto && (marketplaceForm.photoUrl || caregiverPhotoUrl))) && (
-                          <button type="button" onClick={markPhotoForRemoval} className="rounded-full bg-white px-4 py-2 text-xs font-bold text-[#EF4444] ring-1 ring-red-100">Remove photo</button>
-                        )}
-                      </div>
-                    </div>
                   </div>
 
                   <div className="mt-7 grid gap-5 md:grid-cols-2">
