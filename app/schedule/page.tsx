@@ -5,6 +5,12 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { getProfileFromUser } from "@/lib/profile";
 import { PlannedActionBadge, plannedActionOptions, type PlannedActionType } from "@/lib/plannedActions";
+import {
+  caregiverSelect,
+  getActiveCaregivers,
+  getCaregiverById,
+  type Caregiver,
+} from "@/lib/caregivers";
 
 type DependentType = "child" | "pet" | "elder";
 type SessionStatus = "scheduled" | "active" | "completed" | "cancelled";
@@ -35,6 +41,7 @@ type CareSession = {
   dependent_id: string;
   title: string | null;
   care_type: string | null;
+  caregiver_id: string | null;
   caregiver_name: string | null;
   status: SessionStatus;
   starts_at: string | null;
@@ -48,7 +55,7 @@ type ScheduleFilter = "all" | "child" | "pet" | "elder";
 type SessionForm = {
   dependent_id: string;
   title: string;
-  caregiver_name: string;
+  caregiver_id: string;
   starts_at: string;
   ends_at: string;
   notes: string;
@@ -284,7 +291,11 @@ function ensureEndAfterStart(startValue: string, endValue: string) {
   return isEndBeforeOrEqualStart(startValue, endValue) ? addOneHourToDateTimeLocal(startValue) : endValue;
 }
 
-function getDefaultForm(dependentId = "", selectedDate = new Date()): SessionForm {
+function getDefaultForm(
+  dependentId = "",
+  selectedDate = new Date(),
+  caregiverId = "",
+): SessionForm {
   const now = new Date();
   const start = new Date(selectedDate);
   if (isSameLocalDate(start, now)) {
@@ -300,7 +311,7 @@ function getDefaultForm(dependentId = "", selectedDate = new Date()): SessionFor
   return {
     dependent_id: dependentId,
     title: "",
-    caregiver_name: "",
+    caregiver_id: caregiverId,
     starts_at: toDateTimeLocalValue(start),
     ends_at: toDateTimeLocalValue(end),
     notes: "",
@@ -353,6 +364,7 @@ export default function SchedulePage() {
   const [avatarUrl, setAvatarUrl] = useState("");
   const [family, setFamily] = useState<Family | null>(null);
   const [dependents, setDependents] = useState<Dependent[]>([]);
+  const [caregivers, setCaregivers] = useState<Caregiver[]>([]);
   const [sessions, setSessions] = useState<CareSession[]>([]);
   const [activeFilter, setActiveFilter] = useState<ScheduleFilter>("all");
   const [selectedDate, setSelectedDate] = useState(() => startOfLocalDay(new Date()));
@@ -413,10 +425,23 @@ export default function SchedulePage() {
       dependent_id: current.dependent_id || loadedDependents[0]?.id || "",
     }));
 
+    const { data: caregiversData } = await supabase
+      .from("caregivers")
+      .select(caregiverSelect)
+      .eq("family_id", familyData.id)
+      .eq("status", "active")
+      .order("full_name", { ascending: true });
+    const loadedCaregivers = getActiveCaregivers((caregiversData || []) as Caregiver[]);
+    setCaregivers(loadedCaregivers);
+    setForm((current) => ({
+      ...current,
+      caregiver_id: current.caregiver_id || loadedCaregivers[0]?.id || "",
+    }));
+
     const { start, end } = getVisibleMonthRange(visibleMonth);
     const { data: sessionsData } = await supabase
       .from("care_sessions")
-      .select("id, family_id, dependent_id, title, care_type, caregiver_name, status, starts_at, ends_at, planned_actions, created_at")
+      .select("id, family_id, dependent_id, title, care_type, caregiver_id, caregiver_name, status, starts_at, ends_at, planned_actions, created_at")
       .eq("family_id", familyData.id)
       .gte("starts_at", start.toISOString())
       .lt("starts_at", end.toISOString())
@@ -508,7 +533,13 @@ export default function SchedulePage() {
   }
 
   function openCreateForm() {
-    setForm(getDefaultForm(form.dependent_id || dependents[0]?.id || "", selectedDate));
+    setForm(
+      getDefaultForm(
+        form.dependent_id || dependents[0]?.id || "",
+        selectedDate,
+        caregivers[0]?.id || "",
+      ),
+    );
     setMessage(null);
     setMessageType(null);
     setShowDiscardConfirm(false);
@@ -516,7 +547,13 @@ export default function SchedulePage() {
   }
 
   function resetCreateForm() {
-    setForm(getDefaultForm(dependents[0]?.id || "", selectedDate));
+    setForm(
+      getDefaultForm(
+        dependents[0]?.id || "",
+        selectedDate,
+        caregivers[0]?.id || "",
+      ),
+    );
     setMessage(null);
     setMessageType(null);
     setShowDiscardConfirm(false);
@@ -542,13 +579,13 @@ export default function SchedulePage() {
     event.preventDefault();
 
     const title = form.title.trim();
-    const caregiverName = form.caregiver_name.trim();
+    const caregiver = getCaregiverById(caregivers, form.caregiver_id);
     const notes = form.notes.trim();
     const customInstruction = form.custom_instruction.trim();
     const startsAt = form.starts_at ? new Date(form.starts_at) : null;
     const endsAt = form.ends_at ? new Date(form.ends_at) : null;
 
-    if (!family || !form.dependent_id || !title || !caregiverName || !startsAt || !endsAt) {
+    if (!family || !form.dependent_id || !title || !caregiver || !startsAt || !endsAt) {
       setMessage("Please complete the session details before saving.");
       setMessageType("error");
       return;
@@ -569,7 +606,8 @@ export default function SchedulePage() {
       dependent_id: form.dependent_id,
       title,
       care_type: title,
-      caregiver_name: caregiverName,
+      caregiver_id: caregiver.id,
+      caregiver_name: caregiver.full_name,
       starts_at: startsAt.toISOString(),
       ends_at: endsAt.toISOString(),
       status: "scheduled",
@@ -588,7 +626,7 @@ export default function SchedulePage() {
 
     setMessage("Session created. Care Plan is updated.");
     setMessageType("success");
-    setForm(getDefaultForm(form.dependent_id, selectedDate));
+    setForm(getDefaultForm(form.dependent_id, selectedDate, caregiver.id));
     setShowDiscardConfirm(false);
     setShowCreateForm(false);
     await loadSchedule();
@@ -832,14 +870,31 @@ export default function SchedulePage() {
                   </label>
 
                   <label className="block">
-                    <span className="text-xs font-bold uppercase tracking-[0.16em] text-[#64748B]">Caregiver name</span>
-                    <input
-                      value={form.caregiver_name}
-                      onChange={(event) => updateForm("caregiver_name", event.target.value)}
-                      placeholder="Anna Johnson"
+                    <span className="text-xs font-bold uppercase tracking-[0.16em] text-[#64748B]">Caregiver</span>
+                    <select
+                      value={form.caregiver_id}
+                      onChange={(event) => updateForm("caregiver_id", event.target.value)}
                       className="mt-2 w-full rounded-[20px] border border-blue-100 bg-white px-4 py-3 text-sm font-semibold text-[#0F172A] outline-none transition focus:border-[#2563EB]"
                       required
-                    />
+                    >
+                      <option value="">
+                        {caregivers.length === 0 ? "Add a caregiver in Profile first" : "Choose caregiver"}
+                      </option>
+                      {caregivers.map((caregiver) => (
+                        <option key={caregiver.id} value={caregiver.id}>
+                          {caregiver.full_name} · {caregiver.role}
+                        </option>
+                      ))}
+                    </select>
+                    {caregivers.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => router.push("/profile/caregivers")}
+                        className="mt-2 text-xs font-bold text-[#2563EB]"
+                      >
+                        Add caregiver in Profile →
+                      </button>
+                    )}
                   </label>
 
                   <label className="block">

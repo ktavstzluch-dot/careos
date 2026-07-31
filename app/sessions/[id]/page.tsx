@@ -4,6 +4,11 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { PlannedActionBadge, plannedActionOptions, type PlannedActionType } from "@/lib/plannedActions";
+import {
+  caregiverSelect,
+  getCaregiverById,
+  type Caregiver,
+} from "@/lib/caregivers";
 
 type DependentType = "child" | "pet" | "elder";
 type SessionStatus = "scheduled" | "active" | "completed" | "cancelled";
@@ -34,6 +39,7 @@ type CareSession = {
   dependent_id: string;
   title: string | null;
   care_type: string | null;
+  caregiver_id: string | null;
   caregiver_name: string | null;
   status: SessionStatus;
   starts_at: string | null;
@@ -47,7 +53,7 @@ type CareSession = {
 
 type SessionForm = {
   title: string;
-  caregiver_name: string;
+  caregiver_id: string;
   starts_at: string;
   ends_at: string;
   notes: string;
@@ -56,7 +62,7 @@ type SessionForm = {
 };
 
 const sessionSelect =
-  "id, family_id, dependent_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_ended_at, planned_actions, notes, instructions, created_at";
+  "id, family_id, dependent_id, title, care_type, caregiver_id, caregiver_name, status, starts_at, ends_at, actual_ended_at, planned_actions, notes, instructions, created_at";
 
 const typeConfig: Record<DependentType, { label: string; avatarClass: string; badgeClass: string }> = {
   child: {
@@ -211,7 +217,7 @@ function getFormFromSession(session: CareSession): SessionForm {
 
   return {
     title: session.title || "",
-    caregiver_name: session.caregiver_name || "",
+    caregiver_id: session.caregiver_id || "",
     starts_at: toDateTimeLocalValue(session.starts_at),
     ends_at: toDateTimeLocalValue(session.ends_at),
     notes: session.notes || session.instructions || "",
@@ -228,6 +234,7 @@ export default function SessionPlanPage() {
   const [family, setFamily] = useState<Family | null>(null);
   const [session, setSession] = useState<CareSession | null>(null);
   const [dependent, setDependent] = useState<Dependent | null>(null);
+  const [caregivers, setCaregivers] = useState<Caregiver[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -235,7 +242,7 @@ export default function SessionPlanPage() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<SessionForm>({
     title: "",
-    caregiver_name: "",
+    caregiver_id: "",
     starts_at: "",
     ends_at: "",
     notes: "",
@@ -268,6 +275,13 @@ export default function SessionPlanPage() {
     }
 
     setFamily(familyData as Family);
+
+    const { data: caregiversData } = await supabase
+      .from("caregivers")
+      .select(caregiverSelect)
+      .eq("family_id", familyData.id)
+      .order("full_name", { ascending: true });
+    setCaregivers((caregiversData || []) as Caregiver[]);
 
     const { data: sessionData } = await supabase
       .from("care_sessions")
@@ -313,6 +327,9 @@ export default function SessionPlanPage() {
   const instructions = session?.notes || session?.instructions || "";
   const plannedActions = Array.isArray(session?.planned_actions) ? session.planned_actions : [];
   const isCompletedSession = Boolean(session && (session.status === "completed" || session.actual_ended_at));
+  const availableCaregivers = caregivers.filter(
+    (caregiver) => caregiver.status === "active" || caregiver.id === session?.caregiver_id,
+  );
 
   function updateForm(field: keyof SessionForm, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -366,12 +383,12 @@ export default function SessionPlanPage() {
     if (!session || !family) return;
 
     const title = form.title.trim();
-    const caregiverName = form.caregiver_name.trim();
+    const caregiver = getCaregiverById(caregivers, form.caregiver_id);
     const notes = form.notes.trim();
     const startsAt = form.starts_at ? new Date(form.starts_at) : null;
     const endsAt = form.ends_at ? new Date(form.ends_at) : null;
 
-    if (!title || !caregiverName || !startsAt || !endsAt) {
+    if (!title || !caregiver || !startsAt || !endsAt) {
       setMessage("Please complete the session plan before saving.");
       setMessageType("error");
       return;
@@ -392,7 +409,8 @@ export default function SessionPlanPage() {
       .update({
         title,
         care_type: title,
-        caregiver_name: caregiverName,
+        caregiver_id: caregiver.id,
+        caregiver_name: caregiver.full_name,
         starts_at: startsAt.toISOString(),
         ends_at: endsAt.toISOString(),
         notes: notes || null,
@@ -637,13 +655,33 @@ export default function SessionPlanPage() {
                     />
                   </label>
                   <label className="block">
-                    <span className="text-xs font-bold uppercase tracking-[0.16em] text-[#64748B]">Caregiver name</span>
-                    <input
-                      value={form.caregiver_name}
-                      onChange={(event) => updateForm("caregiver_name", event.target.value)}
+                    <span className="text-xs font-bold uppercase tracking-[0.16em] text-[#64748B]">Caregiver</span>
+                    <select
+                      value={form.caregiver_id}
+                      onChange={(event) => updateForm("caregiver_id", event.target.value)}
                       className="mt-2 w-full rounded-[20px] border border-blue-100 bg-white px-4 py-3 text-sm font-semibold text-[#0F172A] outline-none transition focus:border-[#2563EB]"
                       required
-                    />
+                    >
+                      <option value="">
+                        {availableCaregivers.length === 0
+                          ? "Add a caregiver in Profile first"
+                          : "Choose caregiver"}
+                      </option>
+                      {availableCaregivers.map((caregiver) => (
+                        <option key={caregiver.id} value={caregiver.id}>
+                          {caregiver.full_name} · {caregiver.role}
+                        </option>
+                      ))}
+                    </select>
+                    {availableCaregivers.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => router.push("/profile/caregivers")}
+                        className="mt-2 text-xs font-bold text-[#2563EB]"
+                      >
+                        Add caregiver in Profile →
+                      </button>
+                    )}
                   </label>
                   <label className="block">
                     <span className="text-xs font-bold uppercase tracking-[0.16em] text-[#64748B]">Start date/time</span>
