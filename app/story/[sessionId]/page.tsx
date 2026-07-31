@@ -27,6 +27,7 @@ type CareSession = {
   id: string;
   family_id: string;
   dependent_id: string;
+  caregiver_id: string | null;
   title: string | null;
   care_type: string | null;
   caregiver_name: string | null;
@@ -284,6 +285,9 @@ export default function CareStoryPlaceholderPage() {
   const [session, setSession] = useState<CareSession | null>(null);
   const [dependent, setDependent] = useState<Dependent | null>(null);
   const [events, setEvents] = useState<CareEvent[]>([]);
+  const [caregiverRating, setCaregiverRating] = useState<number | null>(null);
+  const [ratedCaregiverName, setRatedCaregiverName] = useState("");
+  const [caregiverPhotoUrl, setCaregiverPhotoUrl] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [photoViewerIndex, setPhotoViewerIndex] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -319,7 +323,7 @@ export default function CareStoryPlaceholderPage() {
 
       const { data: sessionData } = await supabase
         .from("care_sessions")
-        .select("id, family_id, dependent_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_started_at, actual_ended_at, created_at")
+        .select("id, family_id, dependent_id, caregiver_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_started_at, actual_ended_at, created_at")
         .eq("id", sessionId)
         .eq("family_id", familyData.id)
         .maybeSingle();
@@ -328,6 +332,9 @@ export default function CareStoryPlaceholderPage() {
         setSession(null);
         setDependent(null);
         setEvents([]);
+        setCaregiverRating(null);
+        setRatedCaregiverName("");
+        setCaregiverPhotoUrl("");
         setLoading(false);
         return;
       }
@@ -352,6 +359,48 @@ export default function CareStoryPlaceholderPage() {
         .order("created_at", { ascending: true });
 
       setEvents((eventsData || []) as CareEvent[]);
+
+      if (loadedSession.caregiver_id) {
+        const { data: ratingData } = await supabase
+          .from("caregiver_ratings")
+          .select("rating")
+          .eq("family_id", familyData.id)
+          .eq("care_session_id", loadedSession.id)
+          .maybeSingle();
+
+        setCaregiverRating(ratingData?.rating || null);
+
+        if (ratingData) {
+          const { data: caregiverData } = await supabase
+            .from("caregivers")
+            .select("full_name, photo_path")
+            .eq("family_id", familyData.id)
+            .eq("id", loadedSession.caregiver_id)
+            .maybeSingle();
+
+          setRatedCaregiverName(
+            caregiverData?.full_name || loadedSession.caregiver_name || "Caregiver",
+          );
+
+          if (caregiverData?.photo_path) {
+            const { data: signedPhoto } = await supabase.storage
+              .from("caregiver-photos")
+              .createSignedUrl(caregiverData.photo_path, 60 * 60);
+
+            setCaregiverPhotoUrl(signedPhoto?.signedUrl || "");
+          } else {
+            setCaregiverPhotoUrl("");
+          }
+        } else {
+          setRatedCaregiverName("");
+          setCaregiverPhotoUrl("");
+        }
+      } else {
+        setCaregiverRating(null);
+        setRatedCaregiverName("");
+        setCaregiverPhotoUrl("");
+      }
+
       setLoading(false);
     }
 
@@ -550,6 +599,51 @@ export default function CareStoryPlaceholderPage() {
                       </div>
                       <p className="mt-2 text-sm font-bold text-[#0F172A]">{session.title || "Care Session"}</p>
                       <p className="mt-1 text-sm font-semibold text-[#64748B]">Care by {storyCaregiver}</p>
+                      {caregiverRating && (
+                        <div className="mt-4 inline-flex items-center gap-3 rounded-[22px] border border-blue-100 bg-white/90 p-3 pr-4 shadow-sm">
+                          {caregiverPhotoUrl ? (
+                            <img
+                              src={caregiverPhotoUrl}
+                              alt={ratedCaregiverName}
+                              className="h-12 w-12 rounded-[17px] object-cover ring-2 ring-white"
+                            />
+                          ) : (
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[17px] bg-gradient-to-br from-[#2563EB] to-[#22C55E] text-lg font-black text-white">
+                              {(ratedCaregiverName || storyCaregiver)
+                                .slice(0, 1)
+                                .toUpperCase()}
+                            </div>
+                          )}
+                          <div>
+                            <p className="text-sm font-black text-[#0F172A]">
+                              {ratedCaregiverName || storyCaregiver}
+                            </p>
+                            <div className="mt-1 flex items-center gap-2">
+                              <div
+                                className="flex items-center gap-0.5"
+                                aria-label={`Caregiver rating: ${caregiverRating} out of 5`}
+                              >
+                                {[1, 2, 3, 4, 5].map((star) => (
+                                  <span
+                                    key={star}
+                                    aria-hidden="true"
+                                    className={`text-lg leading-none ${
+                                      star <= caregiverRating
+                                        ? "text-[#2563EB]"
+                                        : "text-blue-100"
+                                    }`}
+                                  >
+                                    ★
+                                  </span>
+                                ))}
+                              </div>
+                              <span className="text-xs font-bold text-[#64748B]">
+                                {caregiverRating}/5
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
