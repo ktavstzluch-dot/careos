@@ -23,6 +23,11 @@ type CaregiverForm = {
   notes: string;
 };
 
+type CaregiverRatingSummary = {
+  average: number;
+  count: number;
+};
+
 const emptyForm: CaregiverForm = {
   fullName: "",
   role: "Caregiver",
@@ -94,6 +99,7 @@ export default function CaregiversPage() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<CaregiverForm>(emptyForm);
   const [caregiverPhotoUrls, setCaregiverPhotoUrls] = useState<Record<string, string>>({});
+  const [caregiverRatings, setCaregiverRatings] = useState<Record<string, CaregiverRatingSummary>>({});
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
   const [removePhoto, setRemovePhoto] = useState(false);
@@ -142,6 +148,39 @@ export default function CaregiversPage() {
 
     const loadedCaregivers = (data || []) as Caregiver[];
     setCaregivers(loadedCaregivers);
+
+    const { data: ratingData, error: ratingError } = await supabase
+      .from("caregiver_ratings")
+      .select("caregiver_id, rating")
+      .eq("family_id", familyData.id);
+
+    if (ratingError) {
+      setMessage(ratingError.message);
+      setMessageType("error");
+    }
+
+    const ratingTotals = (ratingData || []).reduce<
+      Record<string, { total: number; count: number }>
+    >((totals, item) => {
+      const current = totals[item.caregiver_id] || { total: 0, count: 0 };
+      totals[item.caregiver_id] = {
+        total: current.total + item.rating,
+        count: current.count + 1,
+      };
+      return totals;
+    }, {});
+
+    setCaregiverRatings(
+      Object.fromEntries(
+        Object.entries(ratingTotals).map(([caregiverId, total]) => [
+          caregiverId,
+          {
+            average: total.total / total.count,
+            count: total.count,
+          },
+        ]),
+      ),
+    );
 
     const photoEntries = await Promise.all(
       loadedCaregivers.map(async (caregiver) => {
@@ -438,6 +477,7 @@ export default function CaregiversPage() {
     const caregiverInitial = caregiver.full_name.slice(0, 1).toUpperCase();
     const isActive = caregiver.status === "active";
     const caregiverPhotoUrl = caregiverPhotoUrls[caregiver.id];
+    const ratingSummary = caregiverRatings[caregiver.id];
 
     return (
       <article
@@ -473,6 +513,35 @@ export default function CaregiversPage() {
 
         <h3 className="mt-5 text-xl font-black text-[#0F172A]">{caregiver.full_name}</h3>
         <p className="mt-1 text-sm font-semibold text-[#2563EB]">{caregiver.role}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div
+            className="flex items-center gap-0.5"
+            aria-label={
+              ratingSummary
+                ? `${ratingSummary.average.toFixed(1)} out of 5 from ${ratingSummary.count} ratings`
+                : "No ratings yet"
+            }
+          >
+            {[1, 2, 3, 4, 5].map((star) => (
+              <span
+                key={star}
+                aria-hidden="true"
+                className={`text-lg leading-none ${
+                  ratingSummary && star <= Math.round(ratingSummary.average)
+                    ? "text-[#2563EB]"
+                    : "text-blue-100"
+                }`}
+              >
+                ★
+              </span>
+            ))}
+          </div>
+          <span className="text-xs font-semibold text-[#64748B]">
+            {ratingSummary
+              ? `${ratingSummary.average.toFixed(1)} (${ratingSummary.count})`
+              : "No ratings yet"}
+          </span>
+        </div>
 
         <div className="mt-5 space-y-2 text-sm text-[#64748B]">
           <p className="break-words">{caregiver.phone || "Phone not added"}</p>
