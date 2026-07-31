@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { getProfileFromUser } from "@/lib/profile";
+import { ensureAccountProfile } from "@/lib/account";
 import { PlannedActionBadge, PlannedActionIcon, plannedActionOptions, type PlannedActionType } from "@/lib/plannedActions";
 
 type DependentType = "child" | "pet" | "elder";
@@ -88,6 +89,14 @@ const navItems = [
   { label: "Care Log", icon: "\u25A1", href: "/care-log" },
   { label: "Messages", icon: "\u25CD", href: "/messages" },
   { label: "Profile", icon: "\u2659", href: "/profile" },
+];
+
+const caregiverNavItems = [
+  { label: "Today", icon: "\u2302", href: "/caregiver" },
+  { label: "Schedule", icon: "\u25A3", href: "/caregiver/schedule" },
+  { label: "Care Log", icon: "\u25A1", href: "/caregiver/care-log" },
+  { label: "Messages", icon: "\u25CD", href: "/caregiver/messages" },
+  { label: "Profile", icon: "\u2659", href: "/caregiver/profile" },
 ];
 
 const sessionSelect =
@@ -286,6 +295,7 @@ export default function SessionCareLogPage() {
   const [caregiverRating, setCaregiverRating] = useState<number | null>(null);
   const [ratedCaregiverName, setRatedCaregiverName] = useState("");
   const [caregiverPhotoUrl, setCaregiverPhotoUrl] = useState("");
+  const [isCaregiverAccount, setIsCaregiverAccount] = useState(false);
   const [hoveredRating, setHoveredRating] = useState<number | null>(null);
   const [savingRating, setSavingRating] = useState(false);
   const [ratingMessage, setRatingMessage] = useState("");
@@ -311,11 +321,53 @@ export default function SessionCareLogPage() {
     setDisplayName(profile.displayName);
     setAvatarUrl(profile.avatarUrl);
 
-    const { data: familyData } = await supabase
-      .from("families")
-      .select("id, name")
-      .eq("owner_id", userData.user.id)
-      .maybeSingle();
+    const accountProfile = await ensureAccountProfile(userData.user);
+    const caregiverAccount = accountProfile?.account_type === "caregiver";
+    setIsCaregiverAccount(caregiverAccount);
+
+    if (caregiverAccount) {
+      await supabase.rpc("claim_caregiver_account");
+    }
+
+    let sessionData: unknown = null;
+    let familyData: Family | null = null;
+
+    if (caregiverAccount) {
+      const sessionResult = await supabase
+        .from("care_sessions")
+        .select(sessionSelect)
+        .eq("id", sessionId)
+        .maybeSingle();
+
+      sessionData = sessionResult.data;
+      const sessionFamilyId = (sessionData as CareSession | null)?.family_id;
+
+      if (sessionFamilyId) {
+        const familyResult = await supabase
+          .from("families")
+          .select("id, name")
+          .eq("id", sessionFamilyId)
+          .maybeSingle();
+        familyData = (familyResult.data || null) as Family | null;
+      }
+    } else {
+      const familyResult = await supabase
+        .from("families")
+        .select("id, name")
+        .eq("owner_id", userData.user.id)
+        .maybeSingle();
+      familyData = (familyResult.data || null) as Family | null;
+
+      if (familyData) {
+        const sessionResult = await supabase
+          .from("care_sessions")
+          .select(sessionSelect)
+          .eq("id", sessionId)
+          .eq("family_id", familyData.id)
+          .maybeSingle();
+        sessionData = sessionResult.data;
+      }
+    }
 
     if (!familyData) {
       setFamily(null);
@@ -329,14 +381,7 @@ export default function SessionCareLogPage() {
       return;
     }
 
-    setFamily(familyData as Family);
-
-    const { data: sessionData } = await supabase
-      .from("care_sessions")
-      .select(sessionSelect)
-      .eq("id", sessionId)
-      .eq("family_id", familyData.id)
-      .maybeSingle();
+    setFamily(familyData);
 
     if (!sessionData) {
       setSession(null);
@@ -590,6 +635,7 @@ export default function SessionCareLogPage() {
 
   async function saveCaregiverRating(nextRating: number) {
     if (
+      isCaregiverAccount ||
       !family ||
       !session ||
       !session.caregiver_id ||
@@ -969,7 +1015,7 @@ export default function SessionCareLogPage() {
       <main className="min-h-screen bg-[#F8FAFC] px-5 py-12 text-[#0F172A]">
         <section className="mx-auto max-w-2xl rounded-[36px] border border-blue-100 bg-white p-8 text-center shadow-xl shadow-blue-100/45">
           <button
-            onClick={() => router.push("/schedule")}
+            onClick={() => router.push(isCaregiverAccount ? "/caregiver/schedule" : "/schedule")}
             className="mx-auto mb-6 rounded-2xl bg-[#F8FAFC] px-5 py-3 text-sm font-black text-[#0F172A] transition hover:bg-blue-50 hover:text-[#2563EB]"
           >
             Back to Schedule
@@ -989,6 +1035,9 @@ export default function SessionCareLogPage() {
   const profileInitial = displayName.slice(0, 1).toUpperCase();
   const caregiverName = session.caregiver_name || "Caregiver";
   const caregiverInitial = caregiverName.slice(0, 1).toUpperCase();
+  const activeNavItems = isCaregiverAccount ? caregiverNavItems : navItems;
+  const accountHome = isCaregiverAccount ? "/caregiver" : "/dashboard";
+  const careLogHome = isCaregiverAccount ? "/caregiver/care-log" : "/care-log";
 
   function openPhotoFromEvent(eventId: string) {
     const photoIndex = photoEvents.findIndex((event) => event.id === eventId);
@@ -1001,12 +1050,12 @@ export default function SessionCareLogPage() {
     <main className="min-h-screen bg-[#F8FAFC] pb-28 text-[#0F172A]">
       <header className="sticky top-0 z-30 border-b border-blue-100/70 bg-white/95 px-5 py-4 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
-          <button onClick={() => router.push("/dashboard")} className="text-left">
+          <button onClick={() => router.push(accountHome)} className="text-left">
             <CareOSLogo />
           </button>
 
           <div className="hidden items-center gap-2 rounded-full bg-[#F8FAFC] p-1 md:flex">
-            {navItems.map((item) => (
+            {activeNavItems.map((item) => (
               <button
                 key={item.label}
                 onClick={() => router.push(item.href)}
@@ -1055,7 +1104,7 @@ export default function SessionCareLogPage() {
 
       <section className="mx-auto max-w-6xl px-5 py-7 md:py-10">
         <button
-          onClick={() => router.push("/care-log")}
+          onClick={() => router.push(careLogHome)}
           className="mb-5 rounded-2xl bg-white px-5 py-3 text-sm font-black text-[#0F172A] shadow-sm ring-1 ring-blue-100 transition hover:bg-blue-50 hover:text-[#2563EB]"
         >
           Back to Care Log
@@ -1710,7 +1759,7 @@ export default function SessionCareLogPage() {
               </div>
             </section>
 
-            {isCareCompleted && session.caregiver_id && (
+            {!isCaregiverAccount && isCareCompleted && session.caregiver_id && (
               <section className="rounded-[36px] border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-6 shadow-xl shadow-blue-100/45">
                 <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[#2563EB]">
                   Caregiver rating
@@ -1863,7 +1912,7 @@ export default function SessionCareLogPage() {
 
       <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-blue-100 bg-white/95 px-4 py-3 backdrop-blur-xl md:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
-          {navItems.map((item) => (
+          {activeNavItems.map((item) => (
             <button
               key={item.label}
               onClick={() => router.push(item.href)}

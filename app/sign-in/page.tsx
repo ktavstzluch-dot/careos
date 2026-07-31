@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { routeUserHome } from "@/lib/account";
 import { supabase } from "@/lib/supabase";
 
 function CareOSLogo() {
@@ -31,7 +32,7 @@ export default function SignInPage() {
   async function handleSignIn() {
     setMessage("");
 
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
@@ -41,7 +42,13 @@ export default function SignInPage() {
       return;
     }
 
-    router.push("/dashboard");
+    if (!data.user) {
+      setMessage("Account could not be loaded.");
+      return;
+    }
+
+    const destination = await routeUserHome(data.user);
+    router.push(destination);
   }
 
   return (
@@ -50,7 +57,7 @@ export default function SignInPage() {
         <CareOSLogo />
         <h1 className="mt-8 text-3xl font-black tracking-tight text-[#0F172A]">Welcome Back</h1>
 
-        <p className="mt-2 text-[#64748B]">Sign in to your CareOS account.</p>
+        <p className="mt-2 text-[#64748B]">One secure login. CareOS opens your Client or Caregiver workspace automatically.</p>
 
         <input
           type="email"
@@ -76,6 +83,7 @@ export default function SignInPage() {
         </button>
 
         {message && <p className="mt-4 rounded-2xl bg-blue-50 p-4 text-sm font-medium text-[#64748B]">{message}</p>}
+        <button type="button" onClick={() => router.push("/sign-up")} className="mt-3 w-full rounded-2xl p-3 text-sm font-bold text-[#2563EB]">Create a Client or Caregiver account</button>
       </div>
     </main>
   );

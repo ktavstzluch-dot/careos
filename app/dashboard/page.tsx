@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { getProfileFromUser } from "@/lib/profile";
+import { ensureAccountProfile } from "@/lib/account";
 
 type DependentType = "child" | "pet" | "elder";
 type SessionStatus = "scheduled" | "active" | "completed" | "cancelled";
@@ -232,6 +233,12 @@ export default function DashboardPage() {
 
     if (!userData.user) {
       router.push("/sign-in");
+      return;
+    }
+
+    const accountProfile = await ensureAccountProfile(userData.user);
+    if (accountProfile?.account_type === "caregiver") {
+      router.replace("/caregiver");
       return;
     }
 
