@@ -511,6 +511,8 @@ export default function DependentProfilePage() {
   const config = dependent ? typeConfig[dependent.type] : null;
   const editConfig = typeConfig[profileType];
   const importantDetailSections = config?.sections || [];
+  const editingDetailSection =
+    importantDetailSections.find((section) => section.id === editingDetailId) || null;
   const canEditProfile = Boolean(dependent);
   const profilePhotoSrc = profilePhotoPreview || dependent?.photo_url || "";
 
@@ -1030,84 +1032,112 @@ export default function DependentProfilePage() {
                   const isEditing = editingDetailId === section.id;
 
                   return (
-                    <div
+                    <button
                       key={section.id}
+                      type="button"
+                      onClick={() => handleStartDetailEdit(section)}
+                      disabled={savingDetail}
                       className={`rounded-[26px] bg-[#F8FAFC] p-6 transition ${
-                        isEditing ? "ring-2 ring-[#2563EB]/30" : "hover:bg-blue-50/50"
+                        isEditing
+                          ? "bg-blue-50/70 text-left ring-2 ring-[#2563EB]/30"
+                          : "text-left hover:-translate-y-0.5 hover:bg-blue-50/50 hover:shadow-lg hover:shadow-blue-100/50"
                       }`}
                     >
-                      <button type="button" onClick={() => handleStartDetailEdit(section)} className="block w-full text-left">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[#2563EB] shadow-sm">
-                            <CareDetailIcon label={section.iconLabel} />
-                          </div>
-                          <span className="rounded-full bg-white px-3 py-1 text-[11px] font-black text-[#2563EB] ring-1 ring-blue-100">
-                            Edit
-                          </span>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[#2563EB] shadow-sm">
+                          <CareDetailIcon label={section.iconLabel} />
                         </div>
-                        <p className="mt-4 text-sm font-black text-[#0F172A]">{section.label}</p>
-                        <div className="mt-2 space-y-2">
-                          {filledFields.length === 0 ? (
-                            <p className="text-xs leading-5 text-[#64748B]">{section.emptyText}</p>
-                          ) : (
-                            filledFields.slice(0, 2).map((field) => (
-                              <div key={field.id}>
-                                <p className="text-[11px] font-black uppercase tracking-[0.08em] text-[#94A3B8]">{field.label}</p>
-                                <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-[#64748B]">{field.value}</p>
-                              </div>
-                            ))
-                          )}
-                          {filledFields.length > 2 && (
-                            <p className="text-[11px] font-bold text-[#2563EB]">+{filledFields.length - 2} more details</p>
-                          )}
-                        </div>
-                      </button>
-
-                      {isEditing && (
-                        <div className="mt-5 rounded-[22px] border border-blue-100 bg-white p-4">
-                          <div className="space-y-3">
-                            {section.fields.map((field) => (
-                              <label key={field.id} className="block text-xs font-bold text-[#64748B]">
-                                {field.label}
-                                <textarea
-                                  value={detailDraft[field.id] || ""}
-                                  onChange={(event) =>
-                                    setDetailDraft((draft) => ({
-                                      ...draft,
-                                      [field.id]: event.target.value,
-                                    }))
-                                  }
-                                  className="mt-2 min-h-24 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] px-4 py-3 text-sm font-semibold leading-6 text-[#0F172A] outline-none transition focus:border-[#2563EB] focus:bg-white"
-                                  placeholder={field.placeholder}
-                                />
-                              </label>
-                            ))}
-                          </div>
-
-                          <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-                            <button
-                              type="button"
-                              onClick={() => handleSaveDetailSection(section)}
-                              disabled={savingDetail}
-                              className="rounded-full bg-[#2563EB] px-5 py-3 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              {savingDetail ? "Saving..." : "Save section"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleCancelDetailEdit}
-                              disabled={savingDetail}
-                              className="rounded-full bg-white px-5 py-3 text-sm font-bold text-[#64748B] ring-1 ring-blue-100 transition hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                        <span className="rounded-full bg-white px-3 py-1 text-[11px] font-black text-[#2563EB] ring-1 ring-blue-100">
+                          {isEditing ? "Editing" : "Edit"}
+                        </span>
+                      </div>
+                      <p className="mt-4 text-sm font-black text-[#0F172A]">{section.label}</p>
+                      <div className="mt-2 space-y-2">
+                        {filledFields.length === 0 ? (
+                          <p className="text-xs leading-5 text-[#64748B]">{section.emptyText}</p>
+                        ) : (
+                          filledFields.slice(0, 2).map((field) => (
+                            <div key={field.id}>
+                              <p className="text-[11px] font-black uppercase tracking-[0.08em] text-[#94A3B8]">{field.label}</p>
+                              <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-[#64748B]">{field.value}</p>
+                            </div>
+                          ))
+                        )}
+                        {filledFields.length > 2 && (
+                          <p className="text-[11px] font-bold text-[#2563EB]">+{filledFields.length - 2} more details</p>
+                        )}
+                      </div>
+                    </button>
                   );
                 })}
               </div>
+
+              {editingDetailSection && (
+                <div className="mt-6 overflow-hidden rounded-[30px] border border-blue-100 bg-white shadow-xl shadow-blue-100/40">
+                  <div className="flex items-start justify-between gap-4 border-b border-blue-100 bg-gradient-to-r from-blue-50/80 to-emerald-50/60 px-5 py-5 sm:px-6">
+                    <div>
+                      <p className="text-xs font-black uppercase tracking-[0.12em] text-[#2563EB]">
+                        Edit care details
+                      </p>
+                      <h3 className="mt-1 text-xl font-black text-[#0F172A]">
+                        {editingDetailSection.label}
+                      </h3>
+                      <p className="mt-1 text-sm leading-6 text-[#64748B]">
+                        Add the information a caregiver should know before care begins.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCancelDetailEdit}
+                      disabled={savingDetail}
+                      aria-label="Close care details editor"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-lg font-bold text-[#64748B] shadow-sm ring-1 ring-blue-100 transition hover:bg-blue-50 hover:text-[#2563EB] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      ×
+                    </button>
+                  </div>
+
+                  <div className="p-5 sm:p-6">
+                    <div className="grid gap-5 md:grid-cols-2">
+                      {editingDetailSection.fields.map((field) => (
+                        <label key={field.id} className="block text-sm font-bold text-[#0F172A]">
+                          {field.label}
+                          <textarea
+                            value={detailDraft[field.id] || ""}
+                            onChange={(event) =>
+                              setDetailDraft((draft) => ({
+                                ...draft,
+                                [field.id]: event.target.value,
+                              }))
+                            }
+                            className="mt-2 min-h-32 w-full resize-y rounded-[20px] border border-blue-100 bg-[#F8FAFC] px-4 py-3 text-sm font-medium leading-6 text-[#0F172A] outline-none transition placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:bg-white focus:ring-4 focus:ring-blue-50"
+                            placeholder={field.placeholder}
+                          />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="mt-6 flex flex-col-reverse gap-3 border-t border-blue-100 pt-5 sm:flex-row sm:justify-end">
+                      <button
+                        type="button"
+                        onClick={handleCancelDetailEdit}
+                        disabled={savingDetail}
+                        className="rounded-full bg-white px-6 py-3 text-sm font-bold text-[#64748B] ring-1 ring-blue-100 transition hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveDetailSection(editingDetailSection)}
+                        disabled={savingDetail}
+                        className="rounded-full bg-[#2563EB] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {savingDetail ? "Saving..." : "Save changes"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {detailMessage && (
                 <p className="mt-4 rounded-full bg-emerald-50 px-4 py-2 text-xs font-bold text-[#22C55E]">
