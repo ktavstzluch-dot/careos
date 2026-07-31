@@ -349,20 +349,8 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!userId || !profileName.trim()) return;
-
-    if (
-      marketplaceForm.published
-      && (
-        !marketplaceForm.headline.trim()
-        || !marketplaceForm.bio.trim()
-        || !marketplaceForm.primaryRole.trim()
-        || marketplaceForm.services.length === 0
-        || !marketplaceForm.hourlyRate
-        || !marketplaceForm.city.trim()
-      )
-    ) {
-      setMessage("Add a headline, bio, role, service, hourly rate and city before publishing.");
+    if (!userId || !profileName.trim()) {
+      setMessage("Add your full name before saving the profile.");
       return;
     }
 

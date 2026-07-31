@@ -106,7 +106,10 @@ export default function CaregiverMarketplacePage() {
       }
 
       setFamilyId(familyData.id);
-      const [{ data: profileData }, { data: teamData }] = await Promise.all([
+      const [
+        { data: profileData, error: profileError },
+        { data: teamData, error: teamError },
+      ] = await Promise.all([
         supabase
           .from("caregiver_marketplace_profiles")
           .select("user_id, display_name, headline, bio, primary_role, services, hourly_rate, currency, years_experience, city, state, availability_text, photo_url, photo_path, accepting_clients")
@@ -118,6 +121,16 @@ export default function CaregiverMarketplacePage() {
           .select(caregiverSelect)
           .eq("family_id", familyData.id),
       ]);
+
+      if (profileError) {
+        setMessage(`Caregiver marketplace could not be loaded: ${profileError.message}`);
+        setLoading(false);
+        return;
+      }
+
+      if (teamError) {
+        setMessage(`Your care team could not be loaded: ${teamError.message}`);
+      }
 
       const loadedProfiles = (profileData || []) as MarketplaceProfile[];
       const profilesWithPhotos = await Promise.all(
@@ -135,11 +148,15 @@ export default function CaregiverMarketplacePage() {
       setTeam((teamData || []) as Caregiver[]);
 
       if (loadedProfiles.length > 0) {
-        const { data: ratingData } = await supabase
+        const { data: ratingData, error: ratingError } = await supabase
           .from("caregiver_ratings")
           .select("caregiver_user_id, rating, review_text, created_at")
           .in("caregiver_user_id", loadedProfiles.map((profile) => profile.user_id))
           .order("created_at", { ascending: false });
+
+        if (ratingError) {
+          setMessage(`Caregiver ratings could not be loaded: ${ratingError.message}`);
+        }
 
         const totals: Record<string, { total: number; items: MarketplaceRating[] }> = {};
         for (const item of (ratingData || []) as MarketplaceRating[]) {
