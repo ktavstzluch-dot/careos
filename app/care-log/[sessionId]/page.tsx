@@ -283,8 +283,9 @@ export default function SessionCareLogPage() {
   const [messageType, setMessageType] = useState<"success" | "error" | null>(null);
   const [activeTab, setActiveTab] = useState<CareWorkspaceTab>("plan");
   const [photoViewerIndex, setPhotoViewerIndex] = useState<number | null>(null);
-  const [caregiverRatingId, setCaregiverRatingId] = useState<string | null>(null);
   const [caregiverRating, setCaregiverRating] = useState<number | null>(null);
+  const [ratedCaregiverName, setRatedCaregiverName] = useState("");
+  const [caregiverPhotoUrl, setCaregiverPhotoUrl] = useState("");
   const [hoveredRating, setHoveredRating] = useState<number | null>(null);
   const [savingRating, setSavingRating] = useState(false);
   const [ratingMessage, setRatingMessage] = useState("");
@@ -321,8 +322,9 @@ export default function SessionCareLogPage() {
       setSession(null);
       setDependent(null);
       setEvents([]);
-      setCaregiverRatingId(null);
       setCaregiverRating(null);
+      setRatedCaregiverName("");
+      setCaregiverPhotoUrl("");
       setLoading(false);
       return;
     }
@@ -340,8 +342,9 @@ export default function SessionCareLogPage() {
       setSession(null);
       setDependent(null);
       setEvents([]);
-      setCaregiverRatingId(null);
       setCaregiverRating(null);
+      setRatedCaregiverName("");
+      setCaregiverPhotoUrl("");
       setLoading(false);
       return;
     }
@@ -371,18 +374,39 @@ export default function SessionCareLogPage() {
     setEvents((eventsData || []) as CareEvent[]);
 
     if (loadedSession.caregiver_id) {
+      const { data: caregiverData } = await supabase
+        .from("caregivers")
+        .select("full_name, photo_path")
+        .eq("id", loadedSession.caregiver_id)
+        .eq("family_id", familyData.id)
+        .maybeSingle();
+
+      setRatedCaregiverName(
+        caregiverData?.full_name || loadedSession.caregiver_name || "Caregiver",
+      );
+
+      if (caregiverData?.photo_path) {
+        const { data: signedPhoto } = await supabase.storage
+          .from("caregiver-photos")
+          .createSignedUrl(caregiverData.photo_path, 60 * 60);
+
+        setCaregiverPhotoUrl(signedPhoto?.signedUrl || "");
+      } else {
+        setCaregiverPhotoUrl("");
+      }
+
       const { data: ratingData } = await supabase
         .from("caregiver_ratings")
-        .select("id, rating")
+        .select("rating")
         .eq("care_session_id", loadedSession.id)
         .eq("family_id", familyData.id)
         .maybeSingle();
 
-      setCaregiverRatingId(ratingData?.id || null);
       setCaregiverRating(ratingData?.rating || null);
     } else {
-      setCaregiverRatingId(null);
       setCaregiverRating(null);
+      setRatedCaregiverName("");
+      setCaregiverPhotoUrl("");
     }
 
     setLoading(false);
@@ -571,6 +595,7 @@ export default function SessionCareLogPage() {
       !session.caregiver_id ||
       !userId ||
       !isCareCompleted ||
+      caregiverRating !== null ||
       savingRating
     ) {
       return;
@@ -579,29 +604,17 @@ export default function SessionCareLogPage() {
     setSavingRating(true);
     setRatingMessage("");
 
-    const now = new Date().toISOString();
-    const ratingResult = caregiverRatingId
-      ? await supabase
-          .from("caregiver_ratings")
-          .update({
-            rating: nextRating,
-            updated_at: now,
-          })
-          .eq("id", caregiverRatingId)
-          .eq("family_id", family.id)
-          .select("id, rating")
-          .maybeSingle()
-      : await supabase
-          .from("caregiver_ratings")
-          .insert({
-            family_id: family.id,
-            care_session_id: session.id,
-            caregiver_id: session.caregiver_id,
-            rating: nextRating,
-            rated_by: userId,
-          })
-          .select("id, rating")
-          .maybeSingle();
+    const ratingResult = await supabase
+      .from("caregiver_ratings")
+      .insert({
+        family_id: family.id,
+        care_session_id: session.id,
+        caregiver_id: session.caregiver_id,
+        rating: nextRating,
+        rated_by: userId,
+      })
+      .select("id, rating")
+      .maybeSingle();
 
     setSavingRating(false);
 
@@ -610,9 +623,8 @@ export default function SessionCareLogPage() {
       return;
     }
 
-    setCaregiverRatingId(ratingResult.data.id);
     setCaregiverRating(ratingResult.data.rating);
-    setRatingMessage(caregiverRatingId ? "Rating updated." : "Thank you for your rating.");
+    setRatingMessage("Thank you. Your rating has been submitted.");
   }
 
   async function completePlannedAction(action: PlannedAction) {
@@ -1703,11 +1715,28 @@ export default function SessionCareLogPage() {
                 <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[#2563EB]">
                   Caregiver rating
                 </p>
-                <h2 className="mt-2 text-2xl font-black text-[#0F172A]">
-                  Rate {session.caregiver_name || "this caregiver"}
-                </h2>
+                <div className="mt-3 flex items-center gap-3">
+                  {caregiverPhotoUrl ? (
+                    <img
+                      src={caregiverPhotoUrl}
+                      alt={ratedCaregiverName}
+                      className="h-14 w-14 rounded-[20px] object-cover shadow-lg shadow-blue-100 ring-2 ring-white"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[20px] bg-gradient-to-br from-[#2563EB] to-[#22C55E] text-xl font-black text-white shadow-lg shadow-blue-100">
+                      {(ratedCaregiverName || session.caregiver_name || "C")
+                        .slice(0, 1)
+                        .toUpperCase()}
+                    </div>
+                  )}
+                  <h2 className="text-2xl font-black text-[#0F172A]">
+                    Rate {ratedCaregiverName || session.caregiver_name || "this caregiver"}
+                  </h2>
+                </div>
                 <p className="mt-2 text-sm leading-6 text-[#64748B]">
-                  How was your care experience? Choose from 1 to 5 stars.
+                  {caregiverRating
+                    ? "This rating is final and cannot be changed."
+                    : "How was your care experience? Choose from 1 to 5 stars."}
                 </p>
 
                 <div
@@ -1719,13 +1748,21 @@ export default function SessionCareLogPage() {
                       key={star}
                       type="button"
                       onClick={() => saveCaregiverRating(star)}
-                      onMouseEnter={() => setHoveredRating(star)}
-                      onFocus={() => setHoveredRating(star)}
+                      onMouseEnter={() => {
+                        if (!caregiverRating) setHoveredRating(star);
+                      }}
+                      onFocus={() => {
+                        if (!caregiverRating) setHoveredRating(star);
+                      }}
                       onBlur={() => setHoveredRating(null)}
-                      disabled={savingRating}
+                      disabled={savingRating || caregiverRating !== null}
                       aria-label={`Rate ${star} out of 5`}
                       aria-pressed={caregiverRating === star}
-                      className={`rounded-xl px-1 text-4xl leading-none transition hover:scale-110 focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:ring-offset-2 disabled:cursor-wait ${
+                      className={`rounded-xl px-1 text-4xl leading-none transition focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:ring-offset-2 ${
+                        caregiverRating
+                          ? "cursor-default"
+                          : "hover:scale-110 disabled:cursor-wait"
+                      } ${
                         star <= visibleRating ? "text-[#2563EB]" : "text-blue-100"
                       }`}
                     >
@@ -1749,7 +1786,7 @@ export default function SessionCareLogPage() {
                     </span>
                   ) : caregiverRating ? (
                     <span className="text-[#2563EB]">
-                      Your rating: {caregiverRating} out of 5
+                      Submitted rating: {caregiverRating} out of 5
                     </span>
                   ) : (
                     <span className="text-[#64748B]">No rating yet</span>
