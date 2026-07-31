@@ -13,7 +13,7 @@ import {
 } from "@/lib/caregivers";
 
 type DependentType = "child" | "pet" | "elder";
-type SessionStatus = "scheduled" | "active" | "completed" | "cancelled";
+type SessionStatus = "pending" | "scheduled" | "active" | "completed" | "cancelled";
 
 type PlannedAction = {
   id: string;
@@ -111,6 +111,11 @@ const statusConfig: Record<
     badgeClass: string;
   }
 > = {
+  pending: {
+    label: "Awaiting confirmation",
+    dotClass: "bg-amber-400",
+    badgeClass: "bg-amber-50 text-amber-700",
+  },
   active: {
     label: "Active",
     dotClass: "bg-[#22C55E]",
@@ -610,7 +615,7 @@ export default function SchedulePage() {
       caregiver_name: caregiver.full_name,
       starts_at: startsAt.toISOString(),
       ends_at: endsAt.toISOString(),
-      status: "scheduled",
+      status: "pending",
       notes: notes || null,
       instructions: notes || null,
       planned_actions: buildPlannedActions(form.planned_action_types, customInstruction),
@@ -624,7 +629,7 @@ export default function SchedulePage() {
       return;
     }
 
-    setMessage("Session created. Care Plan is updated.");
+    setMessage("Request sent. Waiting for caregiver confirmation.");
     setMessageType("success");
     setForm(getDefaultForm(form.dependent_id, selectedDate, caregiver.id));
     setShowDiscardConfirm(false);

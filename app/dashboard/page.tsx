@@ -7,7 +7,7 @@ import { getProfileFromUser } from "@/lib/profile";
 import { ensureAccountProfile } from "@/lib/account";
 
 type DependentType = "child" | "pet" | "elder";
-type SessionStatus = "scheduled" | "active" | "completed" | "cancelled";
+type SessionStatus = "pending" | "scheduled" | "active" | "completed" | "cancelled";
 
 type Family = {
   id: string;
@@ -88,6 +88,7 @@ const typeConfig: Record<
 };
 
 const statusStyles: Record<SessionStatus, string> = {
+  pending: "bg-amber-50 text-amber-700",
   scheduled: "bg-blue-50 text-[#2563EB]",
   active: "bg-emerald-50 text-[#22C55E]",
   completed: "bg-slate-100 text-slate-600",

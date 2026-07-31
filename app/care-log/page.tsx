@@ -7,7 +7,7 @@ import { getProfileFromUser } from "@/lib/profile";
 import { PlannedActionBadge, type PlannedActionType } from "@/lib/plannedActions";
 
 type DependentType = "child" | "pet" | "elder";
-type SessionStatus = "scheduled" | "active" | "completed" | "cancelled";
+type SessionStatus = "pending" | "scheduled" | "active" | "completed" | "cancelled";
 type CareEventSource = "planned" | "added";
 type CareEventType = PlannedActionType | "note" | "photo";
 
@@ -69,6 +69,11 @@ const navItems = [
 ];
 
 const statusConfig: Record<SessionStatus, { label: string; dotClass: string; badgeClass: string }> = {
+  pending: {
+    label: "Awaiting confirmation",
+    dotClass: "bg-amber-400",
+    badgeClass: "bg-amber-50 text-amber-700",
+  },
   scheduled: {
     label: "Confirmed",
     dotClass: "bg-[#22C55E]",
