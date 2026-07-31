@@ -63,6 +63,9 @@ export default function CaregiverMarketplacePage() {
   const [team, setTeam] = useState<Caregiver[]>([]);
   const [familyId, setFamilyId] = useState("");
   const [userId, setUserId] = useState("");
+  const [displayName, setDisplayName] = useState("CareOS Family");
+  const [avatarUrl, setAvatarUrl] = useState("");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [addingId, setAddingId] = useState("");
   const [message, setMessage] = useState("");
@@ -87,6 +90,8 @@ export default function CaregiverMarketplacePage() {
       }
 
       setUserId(authData.user.id);
+      setDisplayName(account?.display_name || authData.user.email?.split("@")[0] || "CareOS Family");
+      setAvatarUrl(account?.avatar_url || "");
       const { data: familyData } = await supabase
         .from("families")
         .select("id")
@@ -226,6 +231,13 @@ export default function CaregiverMarketplacePage() {
     setMessage(`${profile.display_name} was added to your care team and is ready for scheduling.`);
   }
 
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    router.push("/sign-in");
+  }
+
+  const initials = displayName.slice(0, 1).toUpperCase();
+
   if (loading) {
     return <main className="flex min-h-screen items-center justify-center bg-[#F8FAFC] text-sm font-semibold text-[#64748B]">Loading caregiver marketplace...</main>;
   }
@@ -238,7 +250,56 @@ export default function CaregiverMarketplacePage() {
           <nav className="hidden rounded-full bg-[#F8FAFC] p-1 md:flex">
             {navItems.map((item) => <button key={item.label} onClick={() => router.push(item.href)} className={`rounded-full px-5 py-2.5 text-sm font-bold ${item.label === "Profile" ? "bg-[#2563EB] text-white" : "text-[#64748B]"}`}>{item.label}</button>)}
           </nav>
-          <button onClick={() => router.push("/profile/caregivers")} className="rounded-full bg-white px-5 py-3 text-sm font-bold text-[#2563EB] ring-1 ring-blue-100">Your care team</button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((open) => !open)}
+              aria-expanded={accountMenuOpen}
+              aria-label="Open account menu"
+              className="flex items-center gap-3 rounded-[22px] bg-white px-3 py-2 pr-4 shadow-sm ring-1 ring-blue-100"
+            >
+              {avatarUrl ? (
+                <img src={avatarUrl} alt={displayName} className="h-10 w-10 rounded-2xl object-cover" />
+              ) : (
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2563EB] to-[#22C55E] text-sm font-bold text-white">
+                  {initials}
+                </div>
+              )}
+              <p className="hidden max-w-[180px] truncate text-sm font-semibold text-[#0F172A] sm:block">
+                {displayName}
+              </p>
+              <span aria-hidden="true" className={`text-xs text-[#64748B] transition ${accountMenuOpen ? "rotate-180" : ""}`}>⌄</span>
+            </button>
+
+            {accountMenuOpen && (
+              <div className="absolute right-0 mt-3 w-64 rounded-[24px] bg-white p-2 shadow-2xl shadow-blue-100/70 ring-1 ring-blue-100">
+                <button
+                  type="button"
+                  onClick={() => router.push("/profile")}
+                  className="flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm font-medium text-[#0F172A] transition hover:bg-blue-50"
+                >
+                  Profile
+                  <span>→</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push("/profile/caregivers")}
+                  className="flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm font-medium text-[#0F172A] transition hover:bg-blue-50"
+                >
+                  Your care team
+                  <span>→</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm font-medium text-[#EF4444] transition hover:bg-red-50"
+                >
+                  Sign Out
+                  <span>↗</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 

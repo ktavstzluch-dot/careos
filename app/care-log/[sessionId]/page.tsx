@@ -445,7 +445,6 @@ export default function SessionCareLogPage() {
         .from("caregiver_ratings")
         .select("rating")
         .eq("care_session_id", loadedSession.id)
-        .eq("family_id", familyData.id)
         .maybeSingle();
 
       setCaregiverRating(ratingData?.rating || null);

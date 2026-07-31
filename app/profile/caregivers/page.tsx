@@ -149,10 +149,12 @@ export default function CaregiversPage() {
     const loadedCaregivers = (data || []) as Caregiver[];
     setCaregivers(loadedCaregivers);
 
-    const { data: ratingData, error: ratingError } = await supabase
-      .from("caregiver_ratings")
-      .select("caregiver_id, rating")
-      .eq("family_id", familyData.id);
+    const { data: ratingData, error: ratingError } = loadedCaregivers.length > 0
+      ? await supabase
+          .from("caregiver_ratings")
+          .select("caregiver_id, rating")
+          .in("caregiver_id", loadedCaregivers.map((caregiver) => caregiver.id))
+      : { data: [], error: null };
 
     if (ratingError) {
       setMessage(ratingError.message);
