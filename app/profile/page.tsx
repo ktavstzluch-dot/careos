@@ -440,7 +440,7 @@ export default function ProfilePage() {
                 </span>
               </div>
 
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 <button
                   onClick={() => router.push("/profile/family")}
                   className="rounded-[28px] bg-[#F8FAFC] p-5 text-left ring-1 ring-blue-100 transition hover:bg-blue-50"
@@ -459,6 +459,16 @@ export default function ProfilePage() {
                   <p className="mt-3 text-sm font-black text-[#0F172A]">Caregivers</p>
                   <p className="mt-1 text-xs leading-5 text-[#64748B]">
                     Manage the trusted people who provide care.
+                  </p>
+                </button>
+                <button
+                  onClick={() => router.push("/profile/caregivers/search")}
+                  className="rounded-[28px] bg-gradient-to-br from-blue-50 to-emerald-50 p-5 text-left ring-1 ring-blue-100 transition hover:shadow-lg hover:shadow-blue-100"
+                >
+                  <div className="text-2xl">★</div>
+                  <p className="mt-3 text-sm font-black text-[#0F172A]">Find a Caregiver</p>
+                  <p className="mt-1 text-xs leading-5 text-[#64748B]">
+                    Compare profiles, ratings, reviews and prices.
                   </p>
                 </button>
               </div>

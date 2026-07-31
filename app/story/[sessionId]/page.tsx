@@ -373,7 +373,7 @@ export default function CareStoryPlaceholderPage() {
         if (ratingData) {
           const { data: caregiverData } = await supabase
             .from("caregivers")
-            .select("full_name, photo_path")
+            .select("full_name, photo_path, marketplace_photo_url")
             .eq("family_id", familyData.id)
             .eq("id", loadedSession.caregiver_id)
             .maybeSingle();
@@ -389,7 +389,7 @@ export default function CareStoryPlaceholderPage() {
 
             setCaregiverPhotoUrl(signedPhoto?.signedUrl || "");
           } else {
-            setCaregiverPhotoUrl("");
+            setCaregiverPhotoUrl(caregiverData?.marketplace_photo_url || "");
           }
         } else {
           setRatedCaregiverName("");

@@ -58,6 +58,47 @@ type CareMessage = {
   created_at: string;
 };
 
+type MarketplaceForm = {
+  headline: string;
+  bio: string;
+  primaryRole: string;
+  services: string[];
+  hourlyRate: string;
+  yearsExperience: string;
+  city: string;
+  state: string;
+  availability: string;
+  photoUrl: string;
+  acceptingClients: boolean;
+  published: boolean;
+};
+
+const marketplaceServiceOptions = [
+  "Child care",
+  "Pet care",
+  "Elder care",
+  "Home care",
+  "Transportation",
+  "Meal preparation",
+  "Medication reminders",
+  "Overnight care",
+] as const;
+
+const emptyMarketplaceForm: MarketplaceForm = {
+  headline: "",
+  bio: "",
+  primaryRole: "Caregiver",
+  services: [],
+  hourlyRate: "",
+  yearsExperience: "0",
+  city: "",
+  state: "",
+  availability: "",
+  photoUrl: "",
+  acceptingClients: true,
+  published: false,
+};
+
 const navigation: Array<{ id: CaregiverSection; label: string; href: string }> = [
   { id: "today", label: "Today", href: "/caregiver" },
   { id: "schedule", label: "Schedule", href: "/caregiver/schedule" },
@@ -114,6 +155,7 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
   const [profileName, setProfileName] = useState("");
   const [profilePhone, setProfilePhone] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [marketplaceForm, setMarketplaceForm] = useState<MarketplaceForm>(emptyMarketplaceForm);
 
   async function loadWorkspace() {
     setLoading(true);
@@ -135,6 +177,31 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
     setProfileName(accountProfile.display_name);
     setProfilePhone(accountProfile.phone || "");
 
+    const { data: marketplaceData } = await supabase
+      .from("caregiver_marketplace_profiles")
+      .select("headline, bio, primary_role, services, hourly_rate, years_experience, city, state, availability_text, photo_url, accepting_clients, published")
+      .eq("user_id", authData.user.id)
+      .maybeSingle();
+
+    setMarketplaceForm(
+      marketplaceData
+        ? {
+            headline: marketplaceData.headline || "",
+            bio: marketplaceData.bio || "",
+            primaryRole: marketplaceData.primary_role || "Caregiver",
+            services: Array.isArray(marketplaceData.services) ? marketplaceData.services : [],
+            hourlyRate: marketplaceData.hourly_rate === null ? "" : String(marketplaceData.hourly_rate),
+            yearsExperience: String(marketplaceData.years_experience || 0),
+            city: marketplaceData.city || "",
+            state: marketplaceData.state || "",
+            availability: marketplaceData.availability_text || "",
+            photoUrl: marketplaceData.photo_url || "",
+            acceptingClients: marketplaceData.accepting_clients,
+            published: marketplaceData.published,
+          }
+        : emptyMarketplaceForm,
+    );
+
     const { data: linkData } = await supabase
       .from("caregivers")
       .select("id, family_id, full_name, role, photo_path, status, families(name)")
@@ -151,8 +218,20 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
         .createSignedUrl(loadedLinks[0].photo_path, 60 * 60);
       setCaregiverPhotoUrl(photoData?.signedUrl || "");
     } else {
-      setCaregiverPhotoUrl(accountProfile.avatar_url || "");
+      setCaregiverPhotoUrl(marketplaceData?.photo_url || accountProfile.avatar_url || "");
     }
+
+    const { data: ratingData } = await supabase
+      .from("caregiver_ratings")
+      .select("rating")
+      .eq("caregiver_user_id", authData.user.id);
+    const ratingValues = (ratingData || []).map((item) => item.rating);
+    setRatingCount(ratingValues.length);
+    setRatingAverage(
+      ratingValues.length > 0
+        ? ratingValues.reduce((total, value) => total + value, 0) / ratingValues.length
+        : null,
+    );
 
     if (caregiverIds.length === 0) {
       setSessions([]);
@@ -178,18 +257,6 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
         .in("id", dependentIds);
       setDependents((dependentData || []) as Dependent[]);
     }
-
-    const { data: ratingData } = await supabase
-      .from("caregiver_ratings")
-      .select("rating")
-      .in("caregiver_id", caregiverIds);
-    const ratingValues = (ratingData || []).map((item) => item.rating);
-    setRatingCount(ratingValues.length);
-    setRatingAverage(
-      ratingValues.length > 0
-        ? ratingValues.reduce((total, value) => total + value, 0) / ratingValues.length
-        : null,
-    );
 
     const sessionIds = loadedSessions.map((session) => session.id);
     if (sessionIds.length > 0) {
@@ -269,19 +336,77 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!userId || !profileName.trim()) return;
+
+    if (
+      marketplaceForm.published
+      && (
+        !marketplaceForm.headline.trim()
+        || !marketplaceForm.bio.trim()
+        || !marketplaceForm.primaryRole.trim()
+        || marketplaceForm.services.length === 0
+        || !marketplaceForm.hourlyRate
+        || !marketplaceForm.city.trim()
+      )
+    ) {
+      setMessage("Add a headline, bio, role, service, hourly rate and city before publishing.");
+      return;
+    }
+
     setSaving(true);
-    const { error } = await supabase
-      .from("account_profiles")
-      .update({
+    const now = new Date().toISOString();
+    const [{ error: accountError }, { error: marketplaceError }] = await Promise.all([
+      supabase
+        .from("account_profiles")
+        .update({
+          display_name: profileName.trim(),
+          phone: profilePhone.trim() || null,
+          avatar_url: marketplaceForm.photoUrl.trim() || null,
+          onboarding_completed: true,
+          updated_at: now,
+        })
+        .eq("user_id", userId),
+      supabase
+        .from("caregiver_marketplace_profiles")
+        .upsert({
+          user_id: userId,
+          display_name: profileName.trim(),
+          headline: marketplaceForm.headline.trim(),
+          bio: marketplaceForm.bio.trim(),
+          primary_role: marketplaceForm.primaryRole.trim(),
+          services: marketplaceForm.services,
+          hourly_rate: marketplaceForm.hourlyRate ? Number(marketplaceForm.hourlyRate) : null,
+          currency: "USD",
+          years_experience: Number(marketplaceForm.yearsExperience) || 0,
+          city: marketplaceForm.city.trim(),
+          state: marketplaceForm.state.trim(),
+          availability_text: marketplaceForm.availability.trim(),
+          photo_url: marketplaceForm.photoUrl.trim() || null,
+          accepting_clients: marketplaceForm.acceptingClients,
+          published: marketplaceForm.published,
+          updated_at: now,
+        }, { onConflict: "user_id" }),
+    ]);
+    setSaving(false);
+    const error = accountError || marketplaceError;
+    setMessage(error ? error.message : marketplaceForm.published ? "Profile saved and published in the marketplace." : "Profile draft saved.");
+    if (!error && profile) {
+      setProfile({
+        ...profile,
         display_name: profileName.trim(),
         phone: profilePhone.trim() || null,
-        onboarding_completed: true,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("user_id", userId);
-    setSaving(false);
-    setMessage(error ? error.message : "Profile saved.");
-    if (!error && profile) setProfile({ ...profile, display_name: profileName.trim(), phone: profilePhone.trim() || null });
+        avatar_url: marketplaceForm.photoUrl.trim() || null,
+      });
+      setCaregiverPhotoUrl(marketplaceForm.photoUrl.trim() || caregiverPhotoUrl);
+    }
+  }
+
+  function toggleMarketplaceService(service: string) {
+    setMarketplaceForm((current) => ({
+      ...current,
+      services: current.services.includes(service)
+        ? current.services.filter((item) => item !== service)
+        : [...current.services, service],
+    }));
   }
 
   async function logout() {
@@ -377,11 +502,12 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
       </header>
 
       <section className="mx-auto max-w-6xl px-5 py-8">
-        {links.length === 0 ? (
+        {links.length === 0 && activeSection !== "profile" ? (
           <section className="mx-auto max-w-xl rounded-[36px] border border-blue-100 bg-white p-8 text-center shadow-xl shadow-blue-100/50">
-            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[28px] bg-blue-50 text-3xl">✉</div>
-            <h1 className="mt-6 text-3xl font-black">Your caregiver profile is ready</h1>
-            <p className="mt-3 leading-7 text-[#64748B]">Ask a family to add your confirmed email to their CareOS care team. The invitation will connect automatically after sign in.</p>
+            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[28px] bg-blue-50 text-3xl">★</div>
+            <h1 className="mt-6 text-3xl font-black">Build your marketplace profile</h1>
+            <p className="mt-3 leading-7 text-[#64748B]">Add your services, experience, price and availability. Families can then discover and add you directly.</p>
+            <button onClick={() => router.push("/caregiver/profile")} className="mt-6 rounded-full bg-[#2563EB] px-6 py-3 text-sm font-bold text-white">Complete profile</button>
           </section>
         ) : (
           <>
@@ -402,7 +528,67 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
                 <div className="rounded-[30px] border border-blue-100 bg-white p-5"><h2 className="text-xl font-black">{activeChat?.title || "Messages"}</h2><div className="mt-5 min-h-[280px] space-y-3">{activeMessages.map((item) => <div key={item.id} className={`max-w-[85%] rounded-[20px] p-4 ${item.sender_role === "caregiver" ? "ml-auto bg-[#2563EB] text-white" : "bg-[#F8FAFC]"}`}><p className="text-xs font-bold opacity-70">{item.sender_name || item.sender_role}</p><p className="mt-1 text-sm leading-6">{item.body}</p></div>)}</div>{activeChat && <form onSubmit={sendMessage} className="mt-4 flex gap-2"><input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Write a message" className="min-w-0 flex-1 rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none" /><button disabled={saving} className="rounded-2xl bg-[#2563EB] px-5 font-bold text-white">Send</button></form>}</div>
               </section>
             )}
-            {activeSection === "profile" && <section className="mt-6 grid gap-5 md:grid-cols-[0.42fr_0.58fr]"><div className="rounded-[30px] border border-blue-100 bg-white p-6 text-center">{caregiverPhotoUrl ? <img src={caregiverPhotoUrl} alt={profile?.display_name || "Caregiver"} className="mx-auto h-28 w-28 rounded-[34px] object-cover" /> : <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-[34px] bg-[#2563EB] text-4xl font-black text-white">{initials}</div>}<h2 className="mt-4 text-2xl font-black">{profile?.display_name}</h2><p className="mt-2 text-sm text-[#64748B]">Connected to {links.length} {links.length === 1 ? "family" : "families"}</p></div><form onSubmit={saveProfile} className="rounded-[30px] border border-blue-100 bg-white p-6"><h2 className="text-2xl font-black">Profile details</h2><label className="mt-5 block text-sm font-bold">Full name<input value={profileName} onChange={(event) => setProfileName(event.target.value)} className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none" /></label><label className="mt-4 block text-sm font-bold">Phone<input value={profilePhone} onChange={(event) => setProfilePhone(event.target.value)} className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none" /></label><button disabled={saving} className="mt-5 rounded-2xl bg-[#2563EB] px-6 py-3 font-bold text-white">Save profile</button>{message && <p className="mt-4 text-sm font-semibold text-[#64748B]">{message}</p>}</form></section>}
+            {activeSection === "profile" && (
+              <section className="mt-6 grid gap-5 lg:grid-cols-[0.34fr_0.66fr]">
+                <aside className="h-fit rounded-[30px] border border-blue-100 bg-white p-6 text-center shadow-sm">
+                  {marketplaceForm.photoUrl || caregiverPhotoUrl ? (
+                    <img src={marketplaceForm.photoUrl || caregiverPhotoUrl} alt={profile?.display_name || "Caregiver"} className="mx-auto h-32 w-32 rounded-[38px] object-cover" />
+                  ) : (
+                    <div className="mx-auto flex h-32 w-32 items-center justify-center rounded-[38px] bg-[#2563EB] text-4xl font-black text-white">{initials}</div>
+                  )}
+                  <h2 className="mt-4 text-2xl font-black">{profileName || profile?.display_name}</h2>
+                  <p className="mt-2 font-bold text-[#2563EB]">{marketplaceForm.primaryRole}</p>
+                  <div className="mt-5 rounded-[22px] bg-blue-50 p-4">
+                    <p className="text-2xl font-black text-[#2563EB]">★ {ratingAverage ? ratingAverage.toFixed(1) : "—"}</p>
+                    <p className="mt-1 text-xs font-semibold text-[#64748B]">{ratingCount} verified CareOS {ratingCount === 1 ? "rating" : "ratings"}</p>
+                  </div>
+                  <div className={`mt-4 rounded-full px-4 py-2 text-xs font-black ${marketplaceForm.published ? "bg-emerald-50 text-[#16A34A]" : "bg-slate-100 text-[#64748B]"}`}>
+                    {marketplaceForm.published ? "Visible in marketplace" : "Private draft"}
+                  </div>
+                  <p className="mt-4 text-sm leading-6 text-[#64748B]">Connected to {links.length} {links.length === 1 ? "family" : "families"}</p>
+                </aside>
+
+                <form onSubmit={saveProfile} className="rounded-[30px] border border-blue-100 bg-white p-6 shadow-sm md:p-8">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#2563EB]">Public profile</p><h2 className="mt-1 text-3xl font-black">Marketplace details</h2></div>
+                    <label className="flex cursor-pointer items-center gap-3 rounded-full bg-[#F8FAFC] px-4 py-3 text-sm font-bold">
+                      <input type="checkbox" checked={marketplaceForm.published} onChange={(event) => setMarketplaceForm((current) => ({ ...current, published: event.target.checked }))} className="h-4 w-4 accent-[#2563EB]" />
+                      Publish profile
+                    </label>
+                  </div>
+
+                  <div className="mt-7 grid gap-5 md:grid-cols-2">
+                    <label className="text-sm font-bold">Full name<input value={profileName} onChange={(event) => setProfileName(event.target.value)} className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold">Phone <span className="font-medium text-[#64748B]">(private)</span><input value={profilePhone} onChange={(event) => setProfilePhone(event.target.value)} className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold">Primary role<input value={marketplaceForm.primaryRole} onChange={(event) => setMarketplaceForm((current) => ({ ...current, primaryRole: event.target.value }))} placeholder="Nanny, Pet Sitter, Elder Caregiver..." className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold">Profile photo URL<input type="url" value={marketplaceForm.photoUrl} onChange={(event) => setMarketplaceForm((current) => ({ ...current, photoUrl: event.target.value }))} placeholder="https://..." className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold md:col-span-2">Headline<input value={marketplaceForm.headline} onChange={(event) => setMarketplaceForm((current) => ({ ...current, headline: event.target.value }))} placeholder="Calm, experienced caregiver for children and pets" maxLength={160} className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold md:col-span-2">About you<textarea value={marketplaceForm.bio} onChange={(event) => setMarketplaceForm((current) => ({ ...current, bio: event.target.value }))} placeholder="Tell families about your experience, approach and what makes your care special." maxLength={2000} className="mt-2 min-h-36 w-full resize-y rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 leading-6 outline-none focus:border-[#2563EB]" /></label>
+                  </div>
+
+                  <div className="mt-6">
+                    <p className="text-sm font-bold">Services</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {marketplaceServiceOptions.map((service) => (
+                        <button key={service} type="button" onClick={() => toggleMarketplaceService(service)} className={`rounded-full px-4 py-2 text-xs font-bold transition ${marketplaceForm.services.includes(service) ? "bg-[#2563EB] text-white" : "bg-blue-50 text-[#2563EB]"}`}>{service}</button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-6 grid gap-5 md:grid-cols-2">
+                    <label className="text-sm font-bold">Hourly rate, USD<input type="number" min="0" max="10000" step="1" value={marketplaceForm.hourlyRate} onChange={(event) => setMarketplaceForm((current) => ({ ...current, hourlyRate: event.target.value }))} placeholder="25" className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold">Years of experience<input type="number" min="0" max="80" value={marketplaceForm.yearsExperience} onChange={(event) => setMarketplaceForm((current) => ({ ...current, yearsExperience: event.target.value }))} className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold">City<input value={marketplaceForm.city} onChange={(event) => setMarketplaceForm((current) => ({ ...current, city: event.target.value }))} placeholder="Los Angeles" className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold">State<input value={marketplaceForm.state} onChange={(event) => setMarketplaceForm((current) => ({ ...current, state: event.target.value }))} placeholder="CA" className="mt-2 w-full rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 outline-none focus:border-[#2563EB]" /></label>
+                    <label className="text-sm font-bold md:col-span-2">Availability<textarea value={marketplaceForm.availability} onChange={(event) => setMarketplaceForm((current) => ({ ...current, availability: event.target.value }))} placeholder="Weekdays after 3 PM, weekends and overnight care" maxLength={500} className="mt-2 min-h-24 w-full resize-y rounded-2xl border border-blue-100 bg-[#F8FAFC] p-4 leading-6 outline-none focus:border-[#2563EB]" /></label>
+                  </div>
+
+                  <label className="mt-6 flex cursor-pointer items-center gap-3 rounded-[22px] bg-emerald-50 p-4 text-sm font-bold text-[#166534]"><input type="checkbox" checked={marketplaceForm.acceptingClients} onChange={(event) => setMarketplaceForm((current) => ({ ...current, acceptingClients: event.target.checked }))} className="h-4 w-4 accent-[#22C55E]" />I am accepting new clients</label>
+                  <button disabled={saving} className="mt-6 rounded-2xl bg-[#2563EB] px-7 py-4 font-bold text-white shadow-lg shadow-blue-200 disabled:opacity-60">{saving ? "Saving..." : marketplaceForm.published ? "Save and publish" : "Save draft"}</button>
+                  {message && <p className="mt-4 rounded-2xl bg-blue-50 p-4 text-sm font-semibold text-[#2563EB]">{message}</p>}
+                </form>
+              </section>
+            )}
           </>
         )}
       </section>

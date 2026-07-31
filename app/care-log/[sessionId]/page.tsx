@@ -299,6 +299,7 @@ export default function SessionCareLogPage() {
   const [hoveredRating, setHoveredRating] = useState<number | null>(null);
   const [savingRating, setSavingRating] = useState(false);
   const [ratingMessage, setRatingMessage] = useState("");
+  const [ratingReview, setRatingReview] = useState("");
   const [addedForm, setAddedForm] = useState<AddedActionForm>({
     event_type: "meal",
     label: "Meal",
@@ -421,7 +422,7 @@ export default function SessionCareLogPage() {
     if (loadedSession.caregiver_id) {
       const { data: caregiverData } = await supabase
         .from("caregivers")
-        .select("full_name, photo_path")
+        .select("full_name, photo_path, marketplace_photo_url")
         .eq("id", loadedSession.caregiver_id)
         .eq("family_id", familyData.id)
         .maybeSingle();
@@ -437,7 +438,7 @@ export default function SessionCareLogPage() {
 
         setCaregiverPhotoUrl(signedPhoto?.signedUrl || "");
       } else {
-        setCaregiverPhotoUrl("");
+        setCaregiverPhotoUrl(caregiverData?.marketplace_photo_url || "");
       }
 
       const { data: ratingData } = await supabase
@@ -658,6 +659,7 @@ export default function SessionCareLogPage() {
         caregiver_id: session.caregiver_id,
         rating: nextRating,
         rated_by: userId,
+        review_text: ratingReview.trim() || null,
       })
       .select("id, rating")
       .maybeSingle();
@@ -1787,6 +1789,19 @@ export default function SessionCareLogPage() {
                     ? "This rating is final and cannot be changed."
                     : "How was your care experience? Choose from 1 to 5 stars."}
                 </p>
+
+                {!caregiverRating && (
+                  <label className="mt-5 block text-sm font-bold text-[#0F172A]">
+                    Public review <span className="font-medium text-[#64748B]">(optional)</span>
+                    <textarea
+                      value={ratingReview}
+                      onChange={(event) => setRatingReview(event.target.value)}
+                      maxLength={1200}
+                      placeholder="Share what went well for other CareOS families."
+                      className="mt-2 min-h-24 w-full resize-y rounded-[20px] border border-blue-100 bg-white p-4 text-sm font-medium leading-6 outline-none focus:border-[#2563EB]"
+                    />
+                  </label>
+                )}
 
                 <div
                   className="mt-5 flex items-center gap-1"

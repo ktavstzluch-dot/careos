@@ -9,6 +9,7 @@ export type Caregiver = {
   email: string | null;
   notes: string | null;
   photo_path: string | null;
+  marketplace_photo_url: string | null;
   auth_user_id: string | null;
   status: CaregiverStatus;
   created_at: string;
@@ -16,7 +17,7 @@ export type Caregiver = {
 };
 
 export const caregiverSelect =
-  "id, family_id, full_name, role, phone, email, notes, photo_path, auth_user_id, status, created_at, updated_at";
+  "id, family_id, full_name, role, phone, email, notes, photo_path, marketplace_photo_url, auth_user_id, status, created_at, updated_at";
 
 export const caregiverRoleOptions = [
   "Nanny",
