@@ -12,7 +12,7 @@ import {
 } from "@/lib/caregivers";
 
 type DependentType = "child" | "pet" | "elder";
-type SessionStatus = "scheduled" | "active" | "completed" | "cancelled";
+type SessionStatus = "pending" | "scheduled" | "active" | "completed" | "cancelled";
 
 type Family = { id: string; name: string };
 type Dependent = {
@@ -184,6 +184,7 @@ const typeConfig: Record<
 };
 
 const statusStyles: Record<SessionStatus, string> = {
+  pending: "bg-amber-50 text-amber-700",
   scheduled: "bg-blue-50 text-[#2563EB]",
   active: "bg-emerald-50 text-[#22C55E]",
   completed: "bg-slate-100 text-slate-600",
@@ -947,7 +948,7 @@ export default function CareSessionsPage() {
               : "elder_care",
         caregiver_id: caregiver.id,
         caregiver_name: caregiver.full_name,
-        status: "scheduled",
+        status: "pending",
         starts_at: newStartsAt ? new Date(newStartsAt).toISOString() : null,
         ends_at: newEndsAt ? new Date(newEndsAt).toISOString() : null,
         instructions: newInstructions.trim() || null,
@@ -963,7 +964,7 @@ export default function CareSessionsPage() {
     setSessions([newSession, ...sessions]);
     setSelectedSessionId(newSession.id);
     setNewInstructions("");
-    setMessage("Care session created.");
+    setMessage("Request sent. Waiting for caregiver confirmation.");
   }
 
   async function updateSessionStatus(
@@ -1588,12 +1589,13 @@ export default function CareSessionsPage() {
                       updateSessionStatus(selectedSession, "active")
                     }
                     disabled={
+                      selectedSession.status === "pending" ||
                       selectedSession.status === "completed" ||
                       selectedSession.status === "cancelled"
                     }
-                    className={`mt-8 w-full rounded-[22px] p-5 text-sm font-black text-white shadow-lg transition ${selectedSession.status === "completed" || selectedSession.status === "cancelled" ? "cursor-not-allowed bg-slate-300 shadow-none" : "bg-[#22C55E] shadow-emerald-100 hover:bg-[#22C55E]"}`}
+                    className={`mt-8 w-full rounded-[22px] p-5 text-sm font-black text-white shadow-lg transition ${selectedSession.status === "pending" || selectedSession.status === "completed" || selectedSession.status === "cancelled" ? "cursor-not-allowed bg-slate-300 shadow-none" : "bg-[#22C55E] shadow-emerald-100 hover:bg-[#22C55E]"}`}
                   >
-                    ▶ Start Session
+                    {selectedSession.status === "pending" ? "Awaiting caregiver confirmation" : "▶ Start Session"}
                   </button>
                 )}
 

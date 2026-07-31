@@ -8,7 +8,7 @@ import { ensureAccountProfile } from "@/lib/account";
 import { PlannedActionBadge, PlannedActionIcon, plannedActionOptions, type PlannedActionType } from "@/lib/plannedActions";
 
 type DependentType = "child" | "pet" | "elder";
-type SessionStatus = "scheduled" | "active" | "completed" | "cancelled";
+type SessionStatus = "pending" | "scheduled" | "active" | "completed" | "cancelled";
 type CareEventSource = "planned" | "added";
 type CareEventType = PlannedActionType | "note" | "photo";
 
@@ -106,6 +106,11 @@ const eventSelect =
   "id, family_id, session_id, dependent_id, source, planned_action_id, event_type, label, notes, photo_url, completed_at, created_at, updated_at";
 
 const statusConfig: Record<SessionStatus, { label: string; dotClass: string; badgeClass: string }> = {
+  pending: {
+    label: "Awaiting confirmation",
+    dotClass: "bg-amber-400",
+    badgeClass: "bg-amber-50 text-amber-700",
+  },
   scheduled: {
     label: "Confirmed",
     dotClass: "bg-[#22C55E]",
@@ -583,7 +588,7 @@ export default function SessionCareLogPage() {
   }
 
   async function startCare() {
-    if (!family || !session || session.status === "cancelled" || isCareCompleted) return;
+    if (!family || !session || session.status === "pending" || session.status === "cancelled" || isCareCompleted) return;
 
     const now = new Date().toISOString();
     setSavingActionId("start-care");
@@ -1273,7 +1278,7 @@ export default function SessionCareLogPage() {
                 </p>
               </div>
               <div className="sm:col-span-2">
-                {!session.actual_started_at && session.status !== "cancelled" && !isCareCompleted && (
+                {!session.actual_started_at && session.status !== "pending" && session.status !== "cancelled" && !isCareCompleted && (
                   <button
                     onClick={startCare}
                     disabled={Boolean(savingActionId)}

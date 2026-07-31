@@ -26,7 +26,7 @@ type CareSession = {
   title: string | null;
   care_type: string | null;
   caregiver_name: string | null;
-  status: "scheduled" | "active" | "completed" | "cancelled";
+  status: "pending" | "scheduled" | "active" | "completed" | "cancelled";
   starts_at: string | null;
   ends_at: string | null;
   actual_started_at: string | null;
@@ -165,6 +165,7 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
   const [photoPreview, setPhotoPreview] = useState("");
   const [removePhoto, setRemovePhoto] = useState(false);
   const [photoInputKey, setPhotoInputKey] = useState(0);
+  const [respondingSessionId, setRespondingSessionId] = useState("");
 
   async function loadWorkspace() {
     setLoading(true);
@@ -308,8 +309,8 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
   const linkById = useMemo(() => Object.fromEntries(links.map((link) => [link.id, link])), [links]);
   const now = new Date();
   const todayKey = now.toDateString();
-  const todaySessions = sessions.filter((session) => session.starts_at && new Date(session.starts_at).toDateString() === todayKey);
-  const upcomingSessions = sessions.filter((session) => !session.starts_at || new Date(session.starts_at) >= now || session.status === "active");
+  const todaySessions = sessions.filter((session) => session.status !== "cancelled" && session.starts_at && new Date(session.starts_at).toDateString() === todayKey);
+  const upcomingSessions = sessions.filter((session) => session.status !== "cancelled" && (!session.starts_at || new Date(session.starts_at) >= now || session.status === "active"));
   const logSessions = sessions.filter((session) => session.status === "active" || session.status === "completed");
   const activeChat = chats.find((chat) => chat.id === activeChatId) || null;
   const activeMessages = messages.filter((item) => item.chat_id === activeChatId);
@@ -345,6 +346,31 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
 
     setMessages((current) => [...current, data as CareMessage]);
     setDraft("");
+  }
+
+  async function respondToCareRequest(session: CareSession, nextStatus: "scheduled" | "cancelled") {
+    setRespondingSessionId(session.id);
+    setMessage("");
+
+    const { data, error } = await supabase
+      .from("care_sessions")
+      .update({ status: nextStatus })
+      .eq("id", session.id)
+      .eq("family_id", session.family_id)
+      .eq("status", "pending")
+      .select("id, family_id, dependent_id, caregiver_id, title, care_type, caregiver_name, status, starts_at, ends_at, actual_started_at, actual_ended_at, instructions")
+      .maybeSingle();
+
+    setRespondingSessionId("");
+
+    if (error || !data) {
+      setMessage(error?.message || "This care request could not be updated.");
+      return;
+    }
+
+    const updatedSession = data as CareSession;
+    setSessions((current) => current.map((item) => (item.id === updatedSession.id ? updatedSession : item)));
+    setMessage(nextStatus === "scheduled" ? "Care request confirmed." : "Care request declined.");
   }
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
@@ -512,12 +538,34 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
                 <h3 className="text-lg font-black text-[#0F172A]">{dependent?.name || "Loved one"}</h3>
                 <p className="mt-1 text-sm font-semibold text-[#64748B]">{session.title || session.care_type || "Care session"}</p>
               </div>
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${session.status === "active" ? "bg-emerald-50 text-[#16A34A]" : session.status === "completed" ? "bg-slate-100 text-[#64748B]" : "bg-blue-50 text-[#2563EB]"}`}>{session.status}</span>
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${session.status === "pending" ? "bg-amber-50 text-amber-700" : session.status === "active" ? "bg-emerald-50 text-[#16A34A]" : session.status === "completed" ? "bg-slate-100 text-[#64748B]" : "bg-blue-50 text-[#2563EB]"}`}>
+                {session.status === "pending" ? "Awaiting your response" : session.status === "scheduled" ? "Confirmed" : session.status}
+              </span>
             </div>
             <p className="mt-3 text-sm font-bold text-[#0F172A]">{formatSessionDate(session.starts_at)}</p>
             <p className="mt-1 text-xs font-semibold text-[#64748B]">{familyName}</p>
             {session.instructions && <p className="mt-3 line-clamp-2 rounded-2xl bg-[#F8FAFC] p-3 text-sm leading-6 text-[#64748B]">{session.instructions}</p>}
-            {showOpen && (
+            {session.status === "pending" && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => respondToCareRequest(session, "scheduled")}
+                  disabled={respondingSessionId === session.id}
+                  className="rounded-full bg-[#2563EB] px-4 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+                >
+                  {respondingSessionId === session.id ? "Saving..." : "Confirm"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => respondToCareRequest(session, "cancelled")}
+                  disabled={respondingSessionId === session.id}
+                  className="rounded-full border border-red-100 bg-red-50 px-4 py-2 text-xs font-bold text-[#EF4444] disabled:cursor-not-allowed disabled:text-slate-400"
+                >
+                  Decline
+                </button>
+              </div>
+            )}
+            {showOpen && session.status !== "pending" && session.status !== "cancelled" && (
               <button onClick={() => router.push(`/care-log/${session.id}`)} className="mt-4 rounded-full bg-[#2563EB] px-4 py-2 text-xs font-bold text-white">Open Care Log</button>
             )}
           </div>
@@ -599,6 +647,10 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
                 <div className="rounded-[24px] bg-white p-4 shadow-sm"><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#64748B]">Your rating</p><p className="mt-1 text-2xl font-black text-[#2563EB]">★ {ratingAverage ? ratingAverage.toFixed(1) : "—"} <span className="text-sm text-[#64748B]">({ratingCount})</span></p></div>
               </div>
             </section>
+
+            {message && activeSection !== "profile" && (
+              <p className="mt-4 rounded-2xl bg-blue-50 p-4 text-sm font-semibold text-[#2563EB]">{message}</p>
+            )}
 
             {activeSection === "today" && <section className="mt-6"><h2 className="text-2xl font-black">Today&apos;s care</h2><div className="mt-4 grid gap-4 md:grid-cols-2">{todaySessions.length ? todaySessions.map((session) => renderSessionCard(session)) : <p className="rounded-[28px] border border-dashed border-blue-200 bg-white p-8 text-[#64748B]">No care assigned for today.</p>}</div></section>}
             {activeSection === "schedule" && <section className="mt-6"><h2 className="text-2xl font-black">Upcoming sessions</h2><div className="mt-4 grid gap-4 md:grid-cols-2">{upcomingSessions.length ? upcomingSessions.map((session) => renderSessionCard(session)) : <p className="rounded-[28px] bg-white p-8 text-[#64748B]">No upcoming sessions.</p>}</div></section>}
