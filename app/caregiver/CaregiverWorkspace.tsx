@@ -113,6 +113,7 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
   const [message, setMessage] = useState("");
   const [profileName, setProfileName] = useState("");
   const [profilePhone, setProfilePhone] = useState("");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   async function loadWorkspace() {
     setLoading(true);
@@ -333,10 +334,45 @@ export default function CaregiverWorkspace({ activeSection }: { activeSection: C
               <button key={item.id} onClick={() => router.push(item.href)} className={`rounded-full px-5 py-2.5 text-sm font-bold ${activeSection === item.id ? "bg-[#2563EB] text-white shadow-lg shadow-blue-200" : "text-[#64748B]"}`}>{item.label}</button>
             ))}
           </nav>
-          <button onClick={logout} className="flex items-center gap-3 rounded-[22px] border border-blue-100 bg-white p-2 pr-4 shadow-sm">
-            {caregiverPhotoUrl ? <img src={caregiverPhotoUrl} alt={profile?.display_name || "Caregiver"} className="h-10 w-10 rounded-2xl object-cover" /> : <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#2563EB] font-black text-white">{initials}</span>}
-            <span className="hidden text-sm font-black sm:block">{profile?.display_name}</span>
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((open) => !open)}
+              aria-expanded={accountMenuOpen}
+              aria-haspopup="menu"
+              className="flex items-center gap-3 rounded-[22px] border border-blue-100 bg-white p-2 pr-4 shadow-sm transition hover:bg-blue-50"
+            >
+              {caregiverPhotoUrl ? <img src={caregiverPhotoUrl} alt={profile?.display_name || "Caregiver"} className="h-10 w-10 rounded-2xl object-cover" /> : <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#2563EB] font-black text-white">{initials}</span>}
+              <span className="hidden text-sm font-black sm:block">{profile?.display_name}</span>
+              <span aria-hidden="true" className={`text-xs text-[#64748B] transition ${accountMenuOpen ? "rotate-180" : ""}`}>⌄</span>
+            </button>
+
+            {accountMenuOpen && (
+              <div role="menu" className="absolute right-0 mt-3 w-56 rounded-[24px] border border-blue-100 bg-white p-2 shadow-2xl shadow-blue-100/70">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    router.push("/caregiver/profile");
+                  }}
+                  className="flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm font-bold text-[#64748B] transition hover:bg-blue-50 hover:text-[#2563EB]"
+                >
+                  Profile
+                  <span aria-hidden="true">→</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={logout}
+                  className="mt-1 flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm font-bold text-[#EF4444] transition hover:bg-red-50"
+                >
+                  Sign Out
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
