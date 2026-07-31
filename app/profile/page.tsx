@@ -440,15 +440,28 @@ export default function ProfilePage() {
                 </span>
               </div>
 
-              <button
-                onClick={() => router.push("/profile/family")}
-                className="mt-6 rounded-[28px] bg-[#F8FAFC] p-5 text-left ring-1 ring-blue-100 transition hover:bg-blue-50"
-              >
-                <p className="text-sm font-black text-[#0F172A]">Manage Family</p>
-                <p className="mt-1 text-xs leading-5 text-[#64748B]">
-                  Add, edit or remove children, pets and elders on the family management page.
-                </p>
-              </button>
+              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                <button
+                  onClick={() => router.push("/profile/family")}
+                  className="rounded-[28px] bg-[#F8FAFC] p-5 text-left ring-1 ring-blue-100 transition hover:bg-blue-50"
+                >
+                  <div className="text-2xl">💙</div>
+                  <p className="mt-3 text-sm font-black text-[#0F172A]">Manage Family</p>
+                  <p className="mt-1 text-xs leading-5 text-[#64748B]">
+                    Add or update children, pets and elders.
+                  </p>
+                </button>
+                <button
+                  onClick={() => router.push("/profile/caregivers")}
+                  className="rounded-[28px] bg-[#F8FAFC] p-5 text-left ring-1 ring-blue-100 transition hover:bg-blue-50"
+                >
+                  <div className="text-2xl">🤝</div>
+                  <p className="mt-3 text-sm font-black text-[#0F172A]">Caregivers</p>
+                  <p className="mt-1 text-xs leading-5 text-[#64748B]">
+                    Manage the trusted people who provide care.
+                  </p>
+                </button>
+              </div>
 
               {dependents.length === 0 ? (
                 <div className="mt-7 rounded-[28px] border border-dashed border-blue-200 bg-blue-50/40 p-10 text-center">

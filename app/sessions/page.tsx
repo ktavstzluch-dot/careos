@@ -4,6 +4,12 @@ import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { getProfileFromUser } from "@/lib/profile";
+import {
+  caregiverSelect,
+  getActiveCaregivers,
+  getCaregiverById,
+  type Caregiver,
+} from "@/lib/caregivers";
 
 type DependentType = "child" | "pet" | "elder";
 type SessionStatus = "scheduled" | "active" | "completed" | "cancelled";
@@ -23,6 +29,7 @@ type CareSession = {
   dependent_id: string;
   title: string | null;
   care_type: string | null;
+  caregiver_id: string | null;
   caregiver_name: string | null;
   status: SessionStatus;
   starts_at: string | null;
@@ -154,7 +161,6 @@ const typeConfig: Record<
     icon: string;
     avatar: string;
     defaultTitle: string;
-    caregiver: string;
   }
 > = {
   child: {
@@ -162,21 +168,18 @@ const typeConfig: Record<
     icon: "👶",
     avatar: "bg-blue-50 text-[#2563EB]",
     defaultTitle: "Nanny Visit",
-    caregiver: "Anna Johnson",
   },
   pet: {
     label: "Pet",
     icon: "🐾",
     avatar: "bg-emerald-50 text-[#22C55E]",
     defaultTitle: "Dog Walk",
-    caregiver: "Mike Walker",
   },
   elder: {
     label: "Elder",
     icon: "🧓",
     avatar: "bg-violet-50 text-violet-700",
     defaultTitle: "Care Visit",
-    caregiver: "Sophie Martin",
   },
 };
 
@@ -575,6 +578,7 @@ export default function CareSessionsPage() {
   const [userId, setUserId] = useState("");
   const [family, setFamily] = useState<Family | null>(null);
   const [dependents, setDependents] = useState<Dependent[]>([]);
+  const [caregivers, setCaregivers] = useState<Caregiver[]>([]);
   const [sessions, setSessions] = useState<CareSession[]>([]);
   const [careLogs, setCareLogs] = useState<CareLog[]>([]);
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -587,7 +591,7 @@ export default function CareSessionsPage() {
   const [newEndsAt, setNewEndsAt] = useState(
     toDatetimeLocalValue(new Date(Date.now() + 2 * 60 * 60 * 1000)),
   );
-  const [newCaregiver, setNewCaregiver] = useState("");
+  const [newCaregiverId, setNewCaregiverId] = useState("");
   const [newInstructions, setNewInstructions] = useState("");
   const [photoCaption, setPhotoCaption] = useState("");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -625,6 +629,16 @@ export default function CareSessionsPage() {
 
     setFamily(familyData);
 
+    const { data: caregiversData } = await supabase
+      .from("caregivers")
+      .select(caregiverSelect)
+      .eq("family_id", familyData.id)
+      .eq("status", "active")
+      .order("full_name", { ascending: true });
+    const loadedCaregivers = getActiveCaregivers((caregiversData || []) as Caregiver[]);
+    setCaregivers(loadedCaregivers);
+    setNewCaregiverId((current) => current || loadedCaregivers[0]?.id || "");
+
     const { data: dependentsData } = await supabase
       .from("dependents")
       .select("id, family_id, type, name, photo_url")
@@ -641,7 +655,7 @@ export default function CareSessionsPage() {
     const { data: sessionsData } = await supabase
       .from("care_sessions")
       .select(
-        "id, family_id, dependent_id, title, care_type, caregiver_name, status, starts_at, ends_at, check_in_at, check_out_at, instructions, summary, created_at",
+        "id, family_id, dependent_id, title, care_type, caregiver_id, caregiver_name, status, starts_at, ends_at, check_in_at, check_out_at, instructions, summary, created_at",
       )
       .eq("family_id", familyData.id)
       .order("created_at", { ascending: false });
@@ -914,6 +928,9 @@ export default function CareSessionsPage() {
     if (!family) return setMessage("Family workspace not found.");
     const dependent = dependents.find((item) => item.id === newDependentId);
     if (!dependent) return setMessage("Please select a dependent.");
+    const caregiver = getCaregiverById(caregivers, newCaregiverId);
+    if (!caregiver)
+      return setMessage("Add or select a caregiver before creating a session.");
     const config = typeConfig[dependent.type];
 
     const { data, error } = await supabase
@@ -928,7 +945,8 @@ export default function CareSessionsPage() {
             : dependent.type === "pet"
               ? "pet_care"
               : "elder_care",
-        caregiver_name: newCaregiver.trim() || config.caregiver,
+        caregiver_id: caregiver.id,
+        caregiver_name: caregiver.full_name,
         status: "scheduled",
         starts_at: newStartsAt ? new Date(newStartsAt).toISOString() : null,
         ends_at: newEndsAt ? new Date(newEndsAt).toISOString() : null,
@@ -936,7 +954,7 @@ export default function CareSessionsPage() {
         created_by: userId || null,
       })
       .select(
-        "id, family_id, dependent_id, title, care_type, caregiver_name, status, starts_at, ends_at, check_in_at, check_out_at, instructions, summary, created_at",
+        "id, family_id, dependent_id, title, care_type, caregiver_id, caregiver_name, status, starts_at, ends_at, check_in_at, check_out_at, instructions, summary, created_at",
       )
       .single();
 
@@ -945,7 +963,6 @@ export default function CareSessionsPage() {
     setSessions([newSession, ...sessions]);
     setSelectedSessionId(newSession.id);
     setNewInstructions("");
-    setNewCaregiver("");
     setMessage("Care session created.");
   }
 
@@ -971,7 +988,7 @@ export default function CareSessionsPage() {
       .update(updates)
       .eq("id", session.id)
       .select(
-        "id, family_id, dependent_id, title, care_type, caregiver_name, status, starts_at, ends_at, check_in_at, check_out_at, instructions, summary, created_at",
+        "id, family_id, dependent_id, title, care_type, caregiver_id, caregiver_name, status, starts_at, ends_at, check_in_at, check_out_at, instructions, summary, created_at",
       )
       .single();
     if (error) return setMessage(error.message);
@@ -1157,7 +1174,7 @@ export default function CareSessionsPage() {
       .update({ summary: summaryText })
       .eq("id", selectedSession.id)
       .select(
-        "id, family_id, dependent_id, title, care_type, caregiver_name, status, starts_at, ends_at, check_in_at, check_out_at, instructions, summary, created_at",
+        "id, family_id, dependent_id, title, care_type, caregiver_id, caregiver_name, status, starts_at, ends_at, check_in_at, check_out_at, instructions, summary, created_at",
       )
       .single();
     setGeneratingSummary(false);
@@ -1298,12 +1315,31 @@ export default function CareSessionsPage() {
                     </option>
                   ))}
                 </select>
-                <input
-                  value={newCaregiver}
-                  onChange={(event) => setNewCaregiver(event.target.value)}
-                  placeholder="Caregiver name"
+                <select
+                  value={newCaregiverId}
+                  onChange={(event) => setNewCaregiverId(event.target.value)}
                   className="rounded-2xl border border-blue-100 bg-white p-4 text-sm font-medium outline-none transition focus:border-[#2563EB]"
-                />
+                >
+                  <option value="">
+                    {caregivers.length === 0
+                      ? "Add a caregiver in Profile first"
+                      : "Choose caregiver"}
+                  </option>
+                  {caregivers.map((caregiver) => (
+                    <option key={caregiver.id} value={caregiver.id}>
+                      {caregiver.full_name} · {caregiver.role}
+                    </option>
+                  ))}
+                </select>
+                {caregivers.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => router.push("/profile/caregivers")}
+                    className="rounded-2xl bg-blue-50 p-3 text-sm font-bold text-[#2563EB]"
+                  >
+                    Add caregiver in Profile →
+                  </button>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <input
                     type="datetime-local"
