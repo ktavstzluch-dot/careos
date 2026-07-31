@@ -473,6 +473,25 @@ export default function CaregiversPage() {
     router.push("/sign-in");
   }
 
+  async function copyCaregiverInvite(caregiver: Caregiver) {
+    if (!caregiver.email) {
+      setMessage("Add the caregiver email before creating an invitation link.");
+      setMessageType("error");
+      return;
+    }
+
+    const inviteUrl = `${window.location.origin}/sign-up?role=caregiver&email=${encodeURIComponent(caregiver.email)}`;
+
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setMessage(`Invitation link for ${caregiver.full_name} copied.`);
+      setMessageType("success");
+    } catch {
+      setMessage(`Invitation link: ${inviteUrl}`);
+      setMessageType("success");
+    }
+  }
+
   function renderCaregiverCard(caregiver: Caregiver) {
     const caregiverInitial = caregiver.full_name.slice(0, 1).toUpperCase();
     const isActive = caregiver.status === "active";
@@ -513,6 +532,15 @@ export default function CaregiversPage() {
 
         <h3 className="mt-5 text-xl font-black text-[#0F172A]">{caregiver.full_name}</h3>
         <p className="mt-1 text-sm font-semibold text-[#2563EB]">{caregiver.role}</p>
+        <span
+          className={`mt-3 inline-flex rounded-full px-3 py-1 text-[11px] font-bold ${
+            caregiver.auth_user_id
+              ? "bg-emerald-50 text-[#16A34A]"
+              : "bg-amber-50 text-amber-700"
+          }`}
+        >
+          {caregiver.auth_user_id ? "Account connected" : "Invitation pending"}
+        </span>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <div
             className="flex items-center gap-0.5"
@@ -561,6 +589,15 @@ export default function CaregiversPage() {
           >
             Edit
           </button>
+          {!caregiver.auth_user_id && isActive && (
+            <button
+              type="button"
+              onClick={() => copyCaregiverInvite(caregiver)}
+              className="rounded-full bg-[#2563EB] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#1D4ED8]"
+            >
+              Copy invite link
+            </button>
+          )}
           <button
             type="button"
             onClick={() => toggleCaregiverStatus(caregiver)}

@@ -9,13 +9,14 @@ export type Caregiver = {
   email: string | null;
   notes: string | null;
   photo_path: string | null;
+  auth_user_id: string | null;
   status: CaregiverStatus;
   created_at: string;
   updated_at: string;
 };
 
 export const caregiverSelect =
-  "id, family_id, full_name, role, phone, email, notes, photo_path, status, created_at, updated_at";
+  "id, family_id, full_name, role, phone, email, notes, photo_path, auth_user_id, status, created_at, updated_at";
 
 export const caregiverRoleOptions = [
   "Nanny",
